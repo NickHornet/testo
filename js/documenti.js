@@ -48,6 +48,8 @@ const DOC = {
 <p>App di fitness e benessere in fase di prova. Non è un dispositivo medico.</p>`],
   crediti: ["Crediti e licenze", `<ul>
 <li><b>Valori nutritivi:</b> Banca dati svizzera dei valori nutritivi, Ufficio federale della sicurezza alimentare e di veterinaria (USAV), naehrwertdaten.ch.</li>
+<li><b>Alimenti aggiuntivi:</b> USDA FoodData Central, SR Legacy (pubblico dominio), tramite il dataset TempoLife Food Nutrition (tempolife.app, CC-BY-4.0); nomi tradotti in italiano.</li>
+<li><b>Prodotti confezionati:</b> Open Food Facts (openfoodfacts.org), dati sotto licenza Open Database License (ODbL).</li>
 <li><b>Esercizi (immagini e istruzioni):</b> Free Exercise DB (yuhonas/free-exercise-db), pubblico dominio (Unlicense).</li>
 <li><b>Caratteri:</b> Inter, Unbounded, JetBrains Mono, Orbitron – SIL Open Font License.</li>
 <li><b>Archivio scientifico:</b> sintesi originali basate su studi pubblicati (PubMed, Europe PMC, OpenAlex), citati per autore e anno.</li>

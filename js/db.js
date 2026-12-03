@@ -231,6 +231,18 @@ export async function leggiDieta(corpo) {
   return data;
 }
 
+// prodotti confezionati presi da Open Food Facts: archivio condiviso, così valgono su tutti i telefoni
+export async function alimentiExtra(ids) {
+  if (!ONLINE || !ids.length) return [];
+  const { data, error } = await sb.from("alimenti_extra").select("*").in("id", ids.slice(0, 200)); if (error) { console.error(error); return []; } return data;
+}
+export async function salvaAlimentoExtra(a) {
+  if (!ONLINE) return;
+  const { id, n, cat, kcal, p, cho, zu, fi, gr, sat, sale } = a;
+  const { error } = await sb.from("alimenti_extra").upsert({ id, n, cat, kcal, p, cho, zu, fi, gr, sat, sale }, { onConflict: "id", ignoreDuplicates: true });
+  if (error) console.error(error);
+}
+
 // ---------- privacy ----------
 export async function esportaTutto() {
   const tabelle = ["profili", "consensi", "calendario", "fatti", "schede", "sessioni", "serie", "diario"];

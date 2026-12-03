@@ -8,14 +8,45 @@ export async function alimenti() {
   const j = await r.json();
   ALIMENTI = j.righe.map((row) => Object.fromEntries(j.campi.map((c, i) => [c, row[i]])));
   ALIMENTI.mappa = new Map(ALIMENTI.map((a) => [a.id, a]));
+  for (const a of leggiCache()) if (!ALIMENTI.mappa.has(a.id)) { ALIMENTI.push(a); ALIMENTI.mappa.set(a.id, a); }
   return ALIMENTI;
+}
+
+// ---------- prodotti confezionati da Open Food Facts (ricerca online) ----------
+const CACHE = "testo_alimenti_extra";
+const leggiCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "[]"); } catch { return []; } };
+export function aggiungiExtra(A, a) {
+  if (!a?.id) return;
+  if (!A.mappa.has(a.id)) { A.push(a); A.mappa.set(a.id, a); }
+  try { const c = leggiCache().filter((x) => x.id !== a.id); c.push(a); localStorage.setItem(CACHE, JSON.stringify(c.slice(-300))); } catch {}
+}
+const num = (v) => (v === "" || v == null || isNaN(+v) ? null : Math.round(+v * 100) / 100);
+const marca = (b) => { const x = (Array.isArray(b) ? b[0] : String(b || "").split(",")[0]) || ""; return x.replace(/^[a-z]{2}:/, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim().slice(0, 40); };
+function daOFF(p) {
+  const n = p.nutriments || {};
+  const kcal = num(n["energy-kcal_100g"]) ?? (n.energy_100g != null ? num(n.energy_100g / 4.184) : null);
+  const nome = String(p.product_name_it || p.product_name || "").trim().slice(0, 100);
+  if (!nome || kcal == null || num(n.proteins_100g) == null) return null;
+  const m = marca(p.brands);
+  return { id: "off:" + p.code, n: m && !nome.toLowerCase().includes(m.toLowerCase()) ? `${nome} – ${m}` : nome, cat: "Prodotto confezionato", kcal,
+    p: num(n.proteins_100g), cho: num(n.carbohydrates_100g), zu: num(n.sugars_100g), fi: num(n.fiber_100g), gr: num(n.fat_100g), sat: num(n["saturated-fat_100g"]), sale: num(n.salt_100g),
+    vd: null, b12: null, vc: null, ca: null, fe: null, mg: null, k: null, paesi: (p.countries_tags || []).filter((c) => /switzerland|italy|germany|france/.test(c)).map((c) => c.slice(3)) };
+}
+export async function cercaOnline(q) {
+  const r = await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=30&langs=it,fr,de,en`);
+  if (!r.ok) throw new Error("Ricerca online non disponibile ora.");
+  const hits = (await r.json()).hits || [];
+  const codici = [...new Set(hits.filter((h) => /^\d{6,14}$/.test(h.code || "") && (h.product_name || h.product_name_it)).map((h) => h.code))].slice(0, 12);
+  const det = await Promise.allSettled(codici.map((c) => fetch(`https://world.openfoodfacts.org/api/v2/product/${c}?fields=code,product_name,product_name_it,brands,nutriments,countries_tags`).then((x) => x.json())));
+  const punti = (a) => (a.paesi.includes("switzerland") ? 2 : 0) + (a.paesi.includes("italy") ? 1 : 0);
+  return det.map((d) => (d.status === "fulfilled" && d.value?.product ? daOFF({ code: d.value.code, ...d.value.product }) : null)).filter(Boolean).sort((a, b) => punti(b) - punti(a));
 }
 const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const ALIAS = [[/fiocchi di latte|cottage/, "formaggio fresco granulato"], [/\bwhey\b|proteine in polvere|proteine del siero/, "proteine polvere"], [/\buova\b|\buovo intero\b|^uovo$/, "uovo gallina intero crudo"], [/\balbumi\b/, "albume"], [/\bpetto di pollo\b/, "pollo petto"],
   // alimenti che la banca dati svizzera non ha: l'equivalente con gli stessi valori nutritivi
-  [/farina (d'|d’|d |di )?avena|\boat( flour)?\b|hafermehl|\bporridge\b|^avena$/, "fiocchi avena"], [/crema di riso|farina di riso|riso (basmati|jasmine|thai|carnaroli|arborio)/, "riso raffinato secco"], [/riso (venere|nero|rosso)/, "riso integrale secco"],
-  [/fesa di tacchino|petto di tacchino/, "tacchino petto crudo"], [/tonno al naturale/, "tonno salamoia"], [/cioccolato fondente|fondente/, "cioccolato nero"], [/latte di (mandorla|soia|avena|riso|cocco)/, "bevanda base $1"],
-  [/olio (evo|extravergine|extra vergine)( di oliva| d'oliva)?/, "olio oliva"], [/patat[ae] (dolc[ei]|american[ae])/, "patata dolce cruda"], [/frutti di bosco/, "bacche crude"], [/mozzarella (light|leggera)/, "mozzarella"]];
+  [/farina (d'|d’|d |di )?avena|\boat flour\b|hafermehl/, "farina avena"], [/\bporridge\b|^avena$|\boats?\b/, "fiocchi avena"], [/crema di riso/, "farina riso"], [/riso (basmati|jasmine|thai|carnaroli|arborio)( secco| crudo)?$/, "riso raffinato secco"], [/riso (venere|nero|rosso)/, "riso integrale secco"],
+  [/fesa di tacchino|petto di tacchino/, "tacchino petto crudo"], [/latte di (avena|riso)/, "bevanda base $1"],
+  [/olio (evo|extravergine|extra vergine)( di oliva| d'oliva)?/, "olio oliva"], [/patat[ae] (dolc[ei]|american[ae])/, "patata dolce cruda"], [/frutti di bosco/, "bacche crude"]];
 export function cerca(lista, q) {
   let qq = norm(String(q || "")).replace(/[’`]/g, "'"); for (const [re, s] of ALIAS) qq = qq.replace(re, s);
   const parole = qq.replace(/\b(d|l|dell|all|nell)'/g, " ").split(/\s+/).filter(Boolean);

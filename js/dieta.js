@@ -1,6 +1,6 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH, isoData } from "./ui.js";
-import { alimenti, cerca, fabbisogno, riferimenti, somma, consigliIntegratori, DA_EVITARE } from "./nutrizione.js";
+import { alimenti, cerca, cercaOnline, aggiungiExtra, fabbisogno, riferimenti, somma, consigliIntegratori, DA_EVITARE } from "./nutrizione.js";
 import { totali, nomePasto, varianteDelGiorno, scegliVariante, inserisciPasto } from "./importa-dieta.js";
 
 const FISSI = [["colazione", "Colazione"], ["pranzo", "Pranzo"], ["cena", "Cena"]];
@@ -24,6 +24,9 @@ export async function render(el, param) {
   let A;
   try { A = await alimenti(); } catch { el.innerHTML = `<main class="stack"><p>Banca dati degli alimenti non disponibile.</p></main>`; return; }
   const [righe, voci] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci())]);
+  // prodotti confezionati (Open Food Facts) usati su un altro telefono: li prendo dall'archivio condiviso
+  const mancanti = [...new Set((righe || []).map((r) => r.alimento).filter((id) => String(id).startsWith("off:") && !A.mappa.has(id)))];
+  if (mancanti.length) (await db.alimentiExtra(mancanti)).forEach((a) => aggiungiExtra(A, a));
   const p = S.profilo || {};
   const pvGiorno = p.dieta_personale?.varianti?.[varianteDelGiorno(p.dieta_personale, data)];
   const PASTI = pastiDelGiorno(righe, data, Math.max(0, ...(pvGiorno?.pasti || []).map((x) => +(x.chiave.match(/^spuntino-(\d+)$/)?.[1] || 0))));
@@ -80,7 +83,7 @@ export async function render(el, param) {
     <div class="row between"><span class="fonte">${esc(c.fonte)}</span><button class="btn primario piccolo" data-int="${i}">${icona("piu", 14)} Alla giornata</button></div></article>`).join("") : `<p class="small muted">Hai già aggiunto tutti i consigli per il tuo profilo.</p>`}
   <details class="card dettagli"><summary class="row between"><h3>Meglio evitare</h3><span class="xs muted">${DA_EVITARE.length} ›</span></summary><ul class="lista">${DA_EVITARE.map((x) => `<li class="small"><b class="warn">${esc(x.titolo)}</b><br><span class="muted">${esc(x.perche)}</span> <span class="fonte">${esc(x.fonte)}</span></li>`).join("")}</ul>
   <p class="xs muted">Quantità entro i limiti di sicurezza per adulti. In gravidanza, con malattie o farmaci chiedi prima al medico.</p></details></section>
-  <p class="xs muted">Valori nutritivi: Banca dati svizzera dei valori nutritivi (USAV). Riferimenti: OMS per zuccheri, saturi, sale; D-A-CH per fibre, vitamine e minerali.</p></main>`;
+  <p class="xs muted">Valori nutritivi: Banca dati svizzera (USAV), USDA e, per i prodotti confezionati, Open Food Facts. Riferimenti: OMS per zuccheri, saturi, sale; D-A-CH per fibre, vitamine e minerali.</p></main>`;
   $$("[data-del]", el).forEach((b) => (b.onclick = async () => { await prova(() => db.eliminaAlimento(b.dataset.del)); render(el, data); }));
   $("#nuovo-sp").onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), PASTI.prossimo); } catch {} render(el, data).then(() => { const b = $$(`[data-agg="spuntino-${PASTI.prossimo}"]`, el)[0]; b?.scrollIntoView({ block: "center" }); }); };
   $$("[data-togli-sp]", el).forEach((b) => (b.onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), Math.max(0, PASTI.prossimo - 2)); } catch {} render(el, data); }));
@@ -105,11 +108,22 @@ export async function render(el, param) {
 
 function aggiungi(A, data, pasto, dopo) {
   apriModale(`<div class="stack"><div class="row between"><h2>Aggiungi alimento</h2><button class="btn piccolo" data-chiudi>Chiudi</button></div>
-  <input id="q" placeholder="Cerca (es. riso, pollo, yogurt greco)" autocomplete="off"><ul class="lista" id="ris"></ul></div>`, (m) => {
+  <input id="q" type="search" placeholder="Cerca (es. riso, pollo, yogurt greco, skyr Migros)" autocomplete="off"><ul class="lista" id="ris"></ul><div id="online" class="stack-s"></div></div>`, (m) => {
+    const riga = (a) => `<li><button data-id="${esc(a.id)}" style="width:100%;background:none;border:0;text-align:left;padding:0"><b class="small">${esc(a.n)}</b>${a.id.startsWith("off:") ? ` <span class="tag-online">confezionato</span>` : ""}<br><span class="xs muted mono">100 g: ${r0(a.kcal)} kcal · P ${r1(a.p)} · C ${r1(a.cho)} · G ${r1(a.gr)}</span></button></li>`;
+    let online = [];
+    const pulsanteOnline = () => { const q = $("#q", m).value.trim(); $("#online", m).innerHTML = q.length >= 3 ? `<button class="btn pieno" id="cerca-online">${icona("cerca", 16)} Cerca «${esc(q)}» nei prodotti confezionati</button><span class="xs muted" style="text-align:center">Milioni di prodotti di supermercato (Migros, Coop, Lidl…) da Open Food Facts</span>` : ""; const b = $("#cerca-online", m); if (b) b.onclick = vaiOnline; };
+    const vaiOnline = async () => {
+      const q = $("#q", m).value.trim(); const box = $("#online", m);
+      box.innerHTML = `<p class="small muted puntini">Cerco online</p>`;
+      try { online = await cercaOnline(q); } catch (e) { box.innerHTML = `<p class="small warn">${esc(e.message || "Ricerca online non disponibile.")}</p>`; return; }
+      box.innerHTML = online.length ? `<span class="etichetta">Prodotti confezionati · Open Food Facts</span><ul class="lista">${online.map(riga).join("")}</ul><span class="xs muted">Valori dalle etichette, inseriti dalla comunità: controlla che corrispondano alla tua confezione.</span>` : `<p class="small muted">Nessun prodotto con valori nutritivi trovato. Prova con il nome più la marca (es. "skyr migros").</p>`;
+      $$("[data-id]", box).forEach((b) => (b.onclick = () => { const a = online.find((x) => x.id === b.dataset.id); aggiungiExtra(A, a); db.salvaAlimentoExtra(a); quantita(a); }));
+    };
     const mostra = () => {
       const r = cerca(A, $("#q", m).value);
-      $("#ris", m).innerHTML = r.map((a) => `<li><button data-id="${esc(a.id)}" style="width:100%;background:none;border:0;text-align:left;padding:0"><b class="small">${esc(a.n)}</b><br><span class="xs muted mono">100 g: ${r0(a.kcal)} kcal · P ${r1(a.p)} · C ${r1(a.cho)} · G ${r1(a.gr)}</span></button></li>`).join("") || `<li class="small muted">${$("#q", m).value ? "Nessun alimento trovato. Prova con un'altra parola." : "Scrivi il nome di un alimento."}</li>`;
-      $$("[data-id]", m).forEach((b) => (b.onclick = () => quantita(A.mappa.get(b.dataset.id))));
+      $("#ris", m).innerHTML = r.map(riga).join("") || `<li class="small muted">${$("#q", m).value ? "Nessun alimento trovato nella banca dati: cercalo tra i prodotti confezionati qui sotto." : "Scrivi il nome di un alimento."}</li>`;
+      $$("#ris [data-id]", m).forEach((b) => (b.onclick = () => quantita(A.mappa.get(b.dataset.id))));
+      pulsanteOnline();
     };
     const quantita = (a) => {
       $(".foglio", m).innerHTML = `<form class="stack" id="fq"><h2>${esc(a.n)}</h2><label>Quantità (grammi)<input name="g" inputmode="decimal" value="100" required></label>
@@ -126,7 +140,7 @@ function aggiungi(A, data, pasto, dopo) {
         if (ok !== undefined) { chiudiModale(); dopo(); }
       };
     };
-    $("#q", m).oninput = mostra; mostra();
+    $("#q", m).oninput = mostra; $("#q", m).onkeydown = (e) => { if (e.key === "Enter" && $("#q", m).value.trim().length >= 3) { e.preventDefault(); vaiOnline(); } }; mostra();
   });
 }
 

@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH, isoData } from "./ui.js";
 import { alimenti, cerca, cercaOnline, aggiungiExtra, fabbisogno, riferimenti, somma, consigliIntegratori, DA_EVITARE } from "./nutrizione.js";
-import { totali, nomePasto, varianteDelGiorno, scegliVariante, inserisciPasto } from "./importa-dieta.js";
+import { totali, nomePasto, varianteDelGiorno, scegliVariante, inserisciPasto, salvaPiano, pianoDaGiornata, pastiNelCalendario, togliDalCalendario, spunta, eDieta } from "./importa-dieta.js";
 
 const FISSI = [["colazione", "Colazione"], ["pranzo", "Pranzo"], ["cena", "Cena"]];
 // spuntini: quanti ne vuoi. Nel diario si chiamano "spuntino-1", "spuntino-2"…; i vecchi "spuntino" e "merenda" restano visibili.
@@ -23,12 +23,12 @@ export async function render(el, param) {
   if (!el.querySelector(".dieta")) el.innerHTML = `<main class="stack"><div class="scheletro" style="height:60px"></div><div class="scheletro" style="height:170px"></div><div class="scheletro" style="height:120px"></div></main>`;
   let A;
   try { A = await alimenti(); } catch { el.innerHTML = `<main class="stack"><p>Banca dati degli alimenti non disponibile.</p></main>`; return; }
-  const [righe, voci] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci())]);
+  const [righe, voci, schede] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci()), S.profilo?.dieta_personale?.varianti?.length > 1 ? prova(() => db.schede()) : null]);
   // prodotti confezionati (Open Food Facts) usati su un altro telefono: li prendo dall'archivio condiviso
   const mancanti = [...new Set((righe || []).map((r) => r.alimento).filter((id) => String(id).startsWith("off:") && !A.mappa.has(id)))];
   if (mancanti.length) (await db.alimentiExtra(mancanti)).forEach((a) => aggiungiExtra(A, a));
   const p = S.profilo || {};
-  const pvGiorno = p.dieta_personale?.varianti?.[varianteDelGiorno(p.dieta_personale, data)];
+  const pvGiorno = p.dieta_personale?.varianti?.[varianteDelGiorno(p.dieta_personale, data, schede)];
   const PASTI = pastiDelGiorno(righe, data, Math.max(0, ...(pvGiorno?.pasti || []).map((x) => +(x.chiave.match(/^spuntino-(\d+)$/)?.[1] || 0))));
   const f = fabbisogno(p);
   const rif = riferimenti(p, f);
@@ -45,12 +45,13 @@ export async function render(el, param) {
   const resto = Math.max(0, (rif.kcal || 0) - t.kcal);
   // dieta personale caricata dalla persona
   const piano = p.dieta_personale;
-  const vi = piano ? varianteDelGiorno(piano, data) : 0;
+  const vi = piano ? varianteDelGiorno(piano, data, schede) : 0;
   const pv = piano?.varianti?.[vi];
   const pianoPer = (k) => pv?.pasti.find((x) => x.chiave === k);
   const tp = pv ? totali(pv.pasti, A) : null;
   const pieni = new Set((righe || []).map((r) => r.pasto));
-  const daRiempire = pv ? pv.pasti.filter((x) => !pieni.has(x.chiave)) : [];
+  const nelCal = (voci || []).some(eDieta);
+  const vocePasto = (k) => (voci || []).find((v) => eDieta(v) && v.origine.endsWith(":" + k) && (v.giorni || []).includes(d.getDay()));
   el.innerHTML = `<main class="stack dieta">
   <header class="head"><div class="stack-s" style="gap:4px"><h1>Dieta</h1><span class="etichetta">${f ? `Obiettivo ${esc(p.obiettivo)} · ${rif.kcal} kcal` : "Completa peso e altezza nel profilo"}</span></div>
     <div class="data-nav"><a href="#dieta/${sposta(-1)}" aria-label="Giorno prima">${icona("indietro", 16)}</a><b>${data === ch.iso ? "Oggi" : d.toLocaleDateString("it-CH", { weekday: "short", day: "numeric", month: "numeric" })}</b><a href="#dieta/${sposta(1)}" aria-label="Giorno dopo" style="transform:scaleX(-1)">${icona("indietro", 16)}</a></div></header>
@@ -61,8 +62,10 @@ export async function render(el, param) {
   </section>
   ${pv ? `<section class="card mio-piano"><div class="row between" style="gap:12px"><div style="min-width:0"><span class="etichetta">La mia dieta</span><b class="mio-tit">${esc(piano.titolo)}</b><span class="mono xs muted">${r0(tp.kcal)} kcal · P ${r0(tp.p)} · C ${r0(tp.cho)} · G ${r0(tp.gr)}</span></div><button class="icona-btn" id="piano-info" aria-label="Vedi la mia dieta">${icona("documento", 18)}</button></div>
     ${piano.varianti.length > 1 ? `<div class="scorri-x">${piano.varianti.map((x, i) => `<button class="chip" data-variante="${i}" aria-pressed="${i === vi}">${esc(x.nome)}</button>`).join("")}</div>` : ""}
-    ${daRiempire.length ? `<button class="btn primario pieno" id="riempi">Riempi ${data === ch.iso ? "oggi" : "questo giorno"} con la mia dieta</button>` : `<span class="xs ok">Tutti i pasti della tua dieta sono nel diario di questo giorno.</span>`}</section>`
-  : `<a class="card piatta carica-dieta" href="#assistente">${icona("allega", 18)}<span><b class="small">Hai già una dieta?</b><br><span class="xs muted">Caricala come foto o PDF dal Coach IA e usala qui.</span></span><span class="muted">›</span></a>`}
+    <label class="interruttore"><input type="checkbox" id="cal-dieta" ${nelCal ? "checked" : ""}><span class="levetta" aria-hidden="true"></span><span><b class="small">Pasti fissi nel calendario</b><br><span class="xs muted">${nelCal ? "Ogni giorno trovi i pasti nel calendario: metti la spunta quando li mangi e i macro si aggiornano." : "Attivala per avere ogni giorno i pasti nel calendario, da spuntare quando li mangi."}</span></span></label>
+    ${nelCal ? `<a class="btn pieno" href="#calendario">${icona("calendario", 16)} Apri il calendario e spunta i pasti</a>` : ""}</section>`
+  : `<section class="card piatta stack-s carica-box">${(righe || []).length ? `<div class="row" style="gap:12px">${icona("spunta", 18)}<span><b class="small">Mangi sempre le stesse cose?</b><br><span class="xs muted">Fissa questa giornata come tua dieta: ogni giorno trovi i pasti nel calendario, da spuntare quando li mangi.</span></span></div><button class="btn primario pieno" id="fissa">Fissa questa giornata come mia dieta</button>` : ""}
+    <a class="carica-dieta" href="#assistente">${icona("allega", 18)}<span><b class="small">Hai già una dieta?</b><br><span class="xs muted">Caricala come foto o PDF dal Coach IA e usala qui.</span></span><span class="muted">›</span></a></section>`}
   <details class="card dettagli"><summary class="row between"><h3>Qualità e micronutrienti</h3><span class="xs muted">OMS · D-A-CH ›</span></summary><ul class="lista">
   ${riga("Fibre", t.fi, rif.fi, "g")}${riga("Zuccheri", t.zu, rif.zu, "g", true, "totali")}${riga("Grassi saturi", t.sat, rif.sat, "g", true)}${riga("Sale", t.sale, rif.sale, "g", true)}
   ${riga("Vitamina D", t.vd, rif.vd, "µg")}${riga("Vitamina B12", t.b12, rif.b12, "µg")}${riga("Vitamina C", t.vc, rif.vc, "mg")}${riga("Calcio", t.ca, rif.ca, "mg")}${riga("Ferro", t.fe, rif.fe, "mg")}${riga("Magnesio", t.mg, rif.mg, "mg")}${riga("Potassio", t.k, rif.k, "mg")}</ul>
@@ -72,7 +75,7 @@ export async function render(el, param) {
     return `<section class="pasto ${rr.length ? "" : "vuoto"}"><div class="pasto-testa"><div><h2>${n}</h2><span class="mono xs muted">${r0(tt.k)} kcal · P ${r0(tt.p)} g</span></div>
       <div class="pasto-azioni"><button class="icona-btn" data-copia="${k}" data-nome="${esc(n)}" aria-label="Copia in ${esc(n)}">${icona("copia", 18)}</button><button class="icona-btn primo" data-agg="${k}" aria-label="Aggiungi a ${esc(n)}">${icona("piu", 18)}</button></div></div>
     ${rr.length ? `<ul class="cibi">${rr.map((r) => { const a = A.mappa.get(r.alimento); return `<li><span class="cibo-nome">${esc(a?.n || r.alimento)}</span><span class="mono cibo-val">${r0(r.grammi)} g · ${r0((a?.kcal || 0) * r.grammi / 100)} kcal</span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 16)}</button></li>`; }).join("")}</ul>`
-      : pianoPer(k) ? `<div class="grid2"><button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi</button><button class="pasto-vuoto dal-piano" data-dal-piano="${k}">${icona("documento", 14)} Dalla mia dieta</button></div>` : `<button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi alimento</button>`}
+      : pianoPer(k) ? `<div class="grid2"><button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi</button><button class="pasto-vuoto dal-piano" data-dal-piano="${k}">${icona("spunta", 14)} Mangiato (mia dieta)</button></div>` : `<button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi alimento</button>`}
     ${k === `spuntino-${PASTI.prossimo - 1}` && !rr.length ? `<button class="btn testo xs" data-togli-sp style="align-self:flex-start">Togli questo spuntino</button>` : ""}</section>`; }).join("")}
   <button class="btn pieno" id="nuovo-sp">${icona("piu", 16)} Aggiungi uno spuntino</button>
   <section class="stack-s"><div class="row between"><h3>Integratori e vitamine</h3><span class="xs muted">facoltativi</span></div>
@@ -95,9 +98,19 @@ export async function render(el, param) {
     render(el, data);
   });
   $$("[data-variante]", el).forEach((b) => (b.onclick = () => { scegliVariante(data, +b.dataset.variante); render(el, data); }));
-  $$("[data-dal-piano]", el).forEach((b) => (b.onclick = async () => { b.disabled = true; await prova(() => inserisciPasto(data, pianoPer(b.dataset.dalPiano)), `${nomePasto(b.dataset.dalPiano)} aggiunta dalla tua dieta.`); render(el, data); }));
-  $("#riempi") && ($("#riempi").onclick = async () => { $("#riempi").disabled = true; await prova(async () => { for (const x of daRiempire) await inserisciPasto(data, x); }, `Aggiunti ${daRiempire.length} pasti dalla tua dieta.`); render(el, data); });
-  $("#piano-info") && ($("#piano-info").onclick = () => vediPiano(el, data, piano, A));
+  // "Mangiato": come la spunta nel calendario (se c'è la voce), altrimenti mette solo gli alimenti nel diario
+  $$("[data-dal-piano]", el).forEach((b) => (b.onclick = async () => { b.disabled = true; const k = b.dataset.dalPiano, v = vocePasto(k); await prova(() => (v ? spunta(v, data, true) : inserisciPasto(data, pianoPer(k))), `${nomePasto(k)} segnata come mangiata.`); render(el, data); }));
+  $("#piano-info") && ($("#piano-info").onclick = () => vediPiano(el, data, piano, A, righe, PASTI));
+  $("#cal-dieta") && ($("#cal-dieta").onchange = async (e) => {
+    const on = e.target.checked; e.target.disabled = true;
+    const ok = await prova(() => (on ? pastiNelCalendario(piano, true) : togliDalCalendario()), on ? "Pasti messi nel calendario: spuntali quando li mangi." : "Pasti della dieta tolti dal calendario.");
+    if (ok) await prova(() => salvaPiano({ ...piano, calendario: on }));
+    render(el, data);
+  });
+  $("#fissa") && ($("#fissa").onclick = async () => {
+    const nuovo = pianoDaGiornata(righe, PASTI.lista.map(([k]) => k), A);
+    if (await prova(async () => { await salvaPiano(nuovo); await pastiNelCalendario(nuovo, true); }, "Dieta fissata: ogni giorno trovi i pasti nel calendario, da spuntare.")) render(el, data);
+  });
   $$("[data-agg]", el).forEach((b) => (b.onclick = () => aggiungi(A, data, b.dataset.agg, () => render(el, data))));
   $$("[data-int]", el).forEach((b) => (b.onclick = async () => {
     const c = cons[+b.dataset.int];
@@ -165,16 +178,23 @@ async function copiaPasto(A, data, pasto, nome, lista, righe, ieri, dopo) {
   });
 }
 
-function vediPiano(el, data, piano, A) {
+function vediPiano(el, data, piano, A, righe = [], PASTI = { lista: [] }) {
   const fonte = { nutrizionista: "Preparata da un nutrizionista", medico: "Preparata dal medico", propria: "Fatta da te", sconosciuta: "" }[piano.fonte] || "";
   apriModale(`<div class="stack"><div class="row between"><h2>${esc(piano.titolo)}</h2><button class="btn piccolo" data-chiudi>Chiudi</button></div>
   <span class="xs muted">${esc(fonte)}${fonte ? " · " : ""}caricata il ${new Date(piano.caricato).toLocaleDateString("it-CH")}</span>
   ${piano.varianti.map((v) => `${piano.varianti.length > 1 ? `<h3>${esc(v.nome)}</h3>` : ""}${v.pasti.map((p) => `<div class="stack-s"><div class="row between"><b class="small">${nomePasto(p.chiave)}</b><span class="mono xs muted">${p.ora || ""}</span></div><ul class="cibi">${p.alimenti.map((a) => `<li><span class="cibo-nome">${esc(A.mappa.get(a.id)?.n || a.orig)}</span><span class="mono cibo-val">${a.g} g</span><span></span></li>`).join("")}</ul></div>`).join("")}`).join("")}
   ${piano.note ? `<p class="xs muted"><b>Note:</b> ${esc(piano.note)}</p>` : ""}
+  ${righe.length ? `<button class="btn pieno" id="da-giornata">Sostituisci con i pasti di questo giorno</button><span class="xs muted" style="margin-top:-6px">Utile se hai modificato la dieta nel diario e vuoi tenerla così da ora in poi.</span>` : ""}
   <div class="grid2"><a class="btn" href="#assistente" data-chiudi>Caricane un'altra</a><button class="btn pericolo" id="togli-piano">Elimina</button></div></div>`, (m) => {
+    $("#da-giornata", m) && ($("#da-giornata", m).onclick = async () => {
+      if (!(await conferma("La tua dieta diventa uguale ai pasti di questo giorno. Continuo?", "Sostituisci"))) return;
+      const nuovo = pianoDaGiornata(righe, PASTI.lista.map(([k]) => k), A);
+      const agg = { ...nuovo, titolo: piano.titolo, fonte: piano.fonte, note: piano.note };
+      if (await prova(async () => { await salvaPiano(agg); if ((await db.voci() || []).some(eDieta)) await pastiNelCalendario(agg); }, "Dieta aggiornata con i pasti di questo giorno.")) { chiudiModale(); render(el, data); }
+    });
     $("#togli-piano", m).onclick = async () => {
       if (!(await conferma("Elimino la tua dieta salvata? Il diario dei giorni passati resta.", "Elimina", true))) return;
-      if (await prova(() => db.aggiornaProfilo({ dieta_personale: null }), "Dieta eliminata.")) { S.profilo = { ...S.profilo, dieta_personale: null }; }
+      if (await prova(async () => { await togliDalCalendario(); await db.aggiornaProfilo({ dieta_personale: null }); }, "Dieta eliminata.")) { S.profilo = { ...S.profilo, dieta_personale: null }; }
       chiudiModale(); render(el, data);
     };
   });

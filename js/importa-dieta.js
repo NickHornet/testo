@@ -1,8 +1,8 @@
 // Dieta personale: la persona carica una foto o un PDF della sua dieta, l'IA la trascrive,
 // la persona controlla gli alimenti e decide se usarla nella sezione Dieta.
 import * as db from "./db.js";
-import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona } from "./ui.js";
-import { alimenti, abbina, cerca, fabbisogno } from "./nutrizione.js";
+import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH } from "./ui.js";
+import { alimenti, abbina, cerca, fabbisogno, hm, fmt } from "./nutrizione.js";
 
 const BOZZA = "testo_dieta_bozza";
 const FISSI = { colazione: "Colazione", pranzo: "Pranzo", cena: "Cena" };
@@ -157,12 +157,14 @@ export async function revisione(dopo) {
       const manca = b.varianti.flatMap((x) => x.pasti.flatMap((p) => p.alimenti)).filter((a) => !a.id || !a.g).length;
       if (manca) return avviso(`Completa prima ${manca === 1 ? "l'alimento evidenziato" : `i ${manca} alimenti evidenziati`} (alimento e grammi), oppure toglili.`, 4000);
       if (S.profilo?.dieta_personale && !(await conferma("Hai già una dieta salvata. La sostituisco con questa?", "Sostituisci"))) return revisione(dopo);
-      const piano = { v: 1, titolo: b.titolo, fonte: b.fonte, note: b.note, caricato: new Date().toISOString(),
+      const piano = { v: 1, titolo: b.titolo, fonte: b.fonte, note: b.note, caricato: new Date().toISOString(), calendario: true,
         varianti: b.varianti.map((x) => ({ nome: x.nome, pasti: x.pasti.map((p) => ({ chiave: p.chiave, ora: p.ora, alimenti: p.alimenti.map((a) => ({ id: a.id, g: a.g, orig: a.orig })) })) })) };
       const ok = await prova(() => db.aggiornaProfilo({ dieta_personale: piano }));
       if (!ok) return;
       S.profilo = { ...(S.profilo || {}), dieta_personale: piano };
-      scriviBozza(null); chiudiModale(); avviso("Dieta salvata: la trovi nella sezione Dieta.", 3500);
+      scriviBozza(null);
+      await prova(() => pastiNelCalendario(piano, true));
+      chiudiModale(); avviso("Dieta salvata: i pasti sono nel calendario. Segnali con la spunta quando li mangi.", 4500);
       dopo?.("salvata");
     };
   });
@@ -183,8 +185,77 @@ export function testoPerCoach(piano, A, max = 2800) {
 }
 
 // ---------- uso nella sezione Dieta ----------
-export const varianteDelGiorno = (piano, data) => { let i = 0; try { i = +localStorage.getItem("testo_variante_" + data) || 0; } catch {} return piano.varianti[i] ? i : 0; };
+// variante del giorno: quella scelta a mano; altrimenti, se la dieta ha "allenamento" e "riposo", quella giusta in base alle schede
+export function varianteDelGiorno(piano, data, schede) {
+  let scelta = null; try { scelta = localStorage.getItem("testo_variante_" + data); } catch {}
+  if (scelta != null && piano.varianti[+scelta]) return +scelta;
+  if (piano.varianti.length > 1 && schede?.some((x) => x.giorno != null)) {
+    const allena = schede.some((x) => x.giorno === new Date(data + "T12:00:00").getDay());
+    const i = piano.varianti.findIndex((v) => (allena ? /allen|training|workout|\bon\b/i : /ripos|rest|\boff\b|libero/i).test(v.nome));
+    if (i >= 0) return i;
+  }
+  return 0;
+}
 export const scegliVariante = (data, i) => { try { localStorage.setItem("testo_variante_" + data, String(i)); } catch {} };
 export async function inserisciPasto(data, p) {
   for (const a of p.alimenti) await db.aggiungiAlimento({ data, pasto: p.chiave, alimento: a.id, grammi: a.g });
+}
+
+// ---------- dieta fissa nel calendario ----------
+// Ogni pasto della dieta diventa una voce del calendario (orario modificabile). I macro del giorno si aggiornano
+// solo quando la persona mette la spunta: allora gli alimenti di quel pasto entrano nel diario. Togliendo la spunta escono.
+function oraBase(chiave) {
+  const p = S.profilo || {};
+  const sveglia = hm(p.sveglia || "07:00"), pranzo = hm(p.pausa_pranzo || "12:30"), letto = hm(p.a_letto || "23:00");
+  const allen = p.ora_allenamento ? hm(p.ora_allenamento) : null;
+  const cena = allen && allen >= 16 * 60 && allen <= 20 * 60 ? allen + 120 : 19 * 60 + 30;
+  const colazione = sveglia + 30;
+  const n = +(chiave.match(/^spuntino-(\d+)$/)?.[1] || 0);
+  if (chiave === "colazione") return fmt(colazione);
+  if (chiave === "pranzo") return fmt(pranzo);
+  if (chiave === "cena") return fmt(cena);
+  return fmt(n === 1 ? (colazione + pranzo) / 2 : n === 2 ? (pranzo + cena) / 2 : Math.min(letto - 60, cena + 120 + (n - 3) * 60));
+}
+export const eDieta = (v) => /^dieta:\d+:/.test(String(v?.origine || ""));
+export async function pastiNelCalendario(piano, chiediAltri = false) {
+  const A = await alimenti();
+  const voci = (await db.voci()) || [];
+  let via = voci.filter(eDieta);
+  const altri = voci.filter((v) => v.tipo === "pasto" && !eDieta(v));
+  if (chiediAltri && altri.length && (await conferma(`Nel calendario hai già ${altri.length} pasti (es. dalla giornata tipo). Li sostituisco con quelli della tua dieta?`, "Sostituisci"))) via = via.concat(altri);
+  for (const v of via) await db.eliminaVoce(v.id);
+  // giorni: se la dieta ha "allenamento" e "riposo", ognuna va nei giorni giusti in base alle schede
+  let assegna = [[0, [1, 2, 3, 4, 5, 6, 0]]];
+  if (piano.varianti.length > 1) {
+    const iA = piano.varianti.findIndex((v) => /allen|training|workout/i.test(v.nome)), iR = piano.varianti.findIndex((v) => /ripos|rest|\boff\b|libero/i.test(v.nome));
+    const giorniAll = new Set(((await db.schede().catch(() => [])) || []).map((x) => x.giorno).filter((g) => g != null));
+    if (iA >= 0 && iR >= 0 && giorniAll.size) assegna = [[iA, [...giorniAll]], [iR, [1, 2, 3, 4, 5, 6, 0].filter((g) => !giorniAll.has(g))]];
+  }
+  for (const [vi, giorni] of assegna) for (const p of piano.varianti[vi].pasti) {
+    await db.aggiungiVoce({ titolo: nomePasto(p.chiave), ora: p.ora || oraBase(p.chiave), tipo: "pasto", giorni, promemoria: true, anticipo_min: 0, origine: `dieta:${vi}:${p.chiave}`,
+      dettaglio: p.alimenti.map((a) => `${A.mappa.get(a.id)?.n?.split(",")[0] || a.orig} ${a.g} g`).join(" · ").slice(0, 300) });
+  }
+}
+export async function togliDalCalendario() {
+  for (const v of ((await db.voci()) || []).filter(eDieta)) await db.eliminaVoce(v.id);
+}
+// la spunta su un pasto della dieta: mette (o toglie) i suoi alimenti nel diario di quel giorno
+export async function spunta(voce, data, fatto) {
+  await db.segnaFatto(voce.id, data, fatto);
+  const m = String(voce.origine || "").match(/^dieta:(\d+):(.+)$/); if (!m) return false;
+  const p = S.profilo?.dieta_personale?.varianti?.[+m[1]]?.pasti.find((x) => x.chiave === m[2]); if (!p) return false;
+  const ids = new Set(p.alimenti.map((a) => a.id));
+  const gia = ((await db.diario(data)) || []).filter((r) => r.pasto === p.chiave && ids.has(r.alimento));
+  if (fatto && !gia.length) await inserisciPasto(data, p);
+  if (!fatto) for (const r of gia) await db.eliminaAlimento(r.id);
+  return true;
+}
+export async function salvaPiano(piano) {
+  await db.aggiornaProfilo({ dieta_personale: piano });
+  S.profilo = { ...(S.profilo || {}), dieta_personale: piano };
+}
+// trasforma i pasti di un giorno del diario nella dieta fissa
+export function pianoDaGiornata(righe, ordine, A) {
+  const pasti = ordine.map((k) => ({ chiave: k, ora: null, alimenti: righe.filter((r) => r.pasto === k).map((r) => ({ id: r.alimento, g: Math.round(r.grammi), orig: A.mappa.get(r.alimento)?.n || r.alimento })) })).filter((p) => p.alimenti.length);
+  return { v: 1, titolo: "La mia dieta fissa", fonte: "propria", note: "", caricato: new Date().toISOString(), calendario: true, varianti: [{ nome: "Tutti i giorni", pasti }] };
 }

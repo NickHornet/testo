@@ -65,7 +65,7 @@ export async function render(el) {
   // dieta personale: foto o PDF
   const dopo = (esito, testo) => {
     const msgs = leggi();
-    if (esito === "salvata") { msgs.push({ role: "assistant", content: "**Dieta salvata.** La trovi nella sezione **Dieta**: con un tocco riempi i pasti della giornata. Se vuoi un parere o delle modifiche, chiedimelo pure: la dieta resta tua." }); scrivi(msgs); }
+    if (esito === "salvata") { msgs.push({ role: "assistant", content: "**Dieta salvata.** I tuoi pasti sono nel **Calendario**, ogni giorno, con l'orario che puoi cambiare. Quando mangi un pasto metti la spunta: solo allora i suoi macro entrano nella **Dieta**. Se vuoi un parere o delle modifiche, chiedimelo pure: la dieta resta tua. Se vuoi un parere o delle modifiche, chiedimelo pure: la dieta resta tua." }); scrivi(msgs); }
     if (esito === "parere") return invia(el, `Ho caricato la mia dieta e voglio mantenerla. Dimmi cosa va bene e, se vuoi, al massimo 3 modifiche facoltative.\n\n${testo}`);
     render(el);
   };

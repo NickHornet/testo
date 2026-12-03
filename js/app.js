@@ -6,6 +6,7 @@ import * as allenamento from "./allenamento.js";
 import * as calendario from "./calendario.js";
 import * as dieta from "./dieta.js";
 import * as chat from "./chat.js";
+import { spunta } from "./importa-dieta.js";
 import * as documenti from "./documenti.js";
 
 const CFG = window.TESTO_CONFIG || {};
@@ -470,7 +471,7 @@ async function oggi(el) {
   $("#notif") && ($("#notif").onclick = async () => { if (await attivaNotifiche()) oggi(el); });
   $("#tipo") && ($("#tipo").onclick = async () => { await creaGiornataTipo(); oggi(el); });
   $$(".corpo2 .mus", el).forEach((p) => (p.onclick = () => { const m = p.dataset.m; $$(".corpo2 .mus", el).forEach((x) => x.classList.toggle("sel", x.dataset.m === m)); const n = Math.round(conteggio[m] || 0); $("#musinfo").innerHTML = `<b style="color:var(--ink)">${NOMI[m]}</b> · ${n} serie${n < 10 ? ` · ne mancano ${10 - n} per 10` : " ✓"}`; }));
-  $$(".spunta", el).forEach((b) => (b.onclick = async () => { await prova(() => db.segnaFatto(b.dataset.id, ch.iso, true)); b.setAttribute("aria-pressed", "true"); setTimeout(() => oggi(el), 400); }));
+  $$(".spunta", el).forEach((b) => (b.onclick = async () => { const v = (voci || []).find((y) => y.id === b.dataset.id); await prova(() => (v ? spunta(v, ch.iso, true) : db.segnaFatto(b.dataset.id, ch.iso, true))); b.setAttribute("aria-pressed", "true"); setTimeout(() => oggi(el), 400); }));
 }
 
 avvio();

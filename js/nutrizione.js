@@ -28,7 +28,8 @@ function daOFF(p) {
   const nome = String(p.product_name_it || p.product_name || "").trim().slice(0, 100);
   if (!nome || kcal == null || num(n.proteins_100g) == null) return null;
   const m = marca(p.brands);
-  return { id: "off:" + p.code, n: m && !nome.toLowerCase().includes(m.toLowerCase()) ? `${nome} – ${m}` : nome, cat: "Prodotto confezionato", kcal,
+  const giaNelNome = m && nome.toLowerCase().includes(m.toLowerCase().split(" ")[0]);
+  return { id: "off:" + p.code, n: m && !giaNelNome ? `${nome} – ${m}` : nome, cat: "Prodotto confezionato", kcal,
     p: num(n.proteins_100g), cho: num(n.carbohydrates_100g), zu: num(n.sugars_100g), fi: num(n.fiber_100g), gr: num(n.fat_100g), sat: num(n["saturated-fat_100g"]), sale: num(n.salt_100g),
     vd: null, b12: null, vc: null, ca: null, fe: null, mg: null, k: null, paesi: (p.countries_tags || []).filter((c) => /switzerland|italy|germany|france/.test(c)).map((c) => c.slice(3)) };
 }
@@ -36,8 +37,11 @@ export async function cercaOnline(q) {
   const r = await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=30&langs=it,fr,de,en`);
   if (!r.ok) throw new Error("Ricerca online non disponibile ora.");
   const hits = (await r.json()).hits || [];
-  const codici = [...new Set(hits.filter((h) => /^\d{6,14}$/.test(h.code || "") && (h.product_name || h.product_name_it)).map((h) => h.code))].slice(0, 12);
-  const det = await Promise.allSettled(codici.map((c) => fetch(`https://world.openfoodfacts.org/api/v2/product/${c}?fields=code,product_name,product_name_it,brands,nutriments,countries_tags`).then((x) => x.json())));
+  const codici = [...new Set(hits.filter((h) => /^\d{6,14}$/.test(h.code || "") && (h.product_name || h.product_name_it)).map((h) => h.code))].slice(0, 8);
+  // valori nutritivi prodotto per prodotto, 4 alla volta (Open Food Facts limita le richieste)
+  const det = [];
+  for (let i = 0; i < codici.length; i += 4) det.push(...await Promise.allSettled(codici.slice(i, i + 4).map((c) => fetch(`https://world.openfoodfacts.org/api/v2/product/${c}?fields=code,product_name,product_name_it,brands,nutriments,countries_tags`).then((x) => x.json()))));
+  if (codici.length && det.every((d) => d.status === "rejected")) throw new Error("Troppe ricerche in poco tempo: riprova tra un minuto.");
   const punti = (a) => (a.paesi.includes("switzerland") ? 2 : 0) + (a.paesi.includes("italy") ? 1 : 0);
   return det.map((d) => (d.status === "fulfilled" && d.value?.product ? daOFF({ code: d.value.code, ...d.value.product }) : null)).filter(Boolean).sort((a, b) => punti(b) - punti(a));
 }

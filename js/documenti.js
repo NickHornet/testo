@@ -5,7 +5,7 @@ const T = esc(C.titolare || "Alfredo Nicolò Vespa"), IND = esc(C.indirizzo || "
 const DOC = {
   privacy: ["Informativa sulla privacy", `
 <p class="xs muted">Versione 0.1-test · fase di prova</p>
-<h4>1. Chi tratta i tuoi dati</h4><p>Titolare: <b>${T}</b>, persona privata, ${IND}, Svizzera. Contatto: <a href="mailto:${EM}">${EM}</a>. T.E.S.T.O. è un'app gratuita in fase di prova, usata da un piccolo gruppo di persone invitate. Questa informativa segue la Legge federale sulla protezione dei dati (LPD).</p>
+<h4>1. Chi tratta i tuoi dati</h4><p>Titolare: <b>${T}</b>, persona privata, ${IND}, Svizzera. Contatto: <a href="mailto:${EM}">${EM}</a>. Trainova è un'app gratuita in fase di prova, usata da un piccolo gruppo di persone invitate. Questa informativa segue la Legge federale sulla protezione dei dati (LPD).</p>
 <h4>2. Quali dati</h4><ul>
 <li><b>Account:</b> email e password (salvata solo cifrata).</li>
 <li><b>Profilo:</b> username (nome scelto da te), anno di nascita, sesso, obiettivo, tipo di allenamento, livello, allenamenti a settimana, orari della giornata, abitudini (pesce, alimentazione vegana, caffeina, pasti uguali, cibi preferiti o da evitare).</li>
@@ -33,7 +33,7 @@ const DOC = {
 <p class="xs muted">Versione 0.1-test · fase di prova</p>
 <h4>1. Chi offre il servizio</h4><p>${T}, persona privata, ${IND}, Svizzera (<a href="mailto:${EM}">${EM}</a>).</p>
 <h4>2. Cos'è</h4><p>Un'app gratuita di <b>fitness e benessere</b> in fase di prova: allenamenti, alimentazione, calendario con promemoria e un assistente basato su intelligenza artificiale che si appoggia a un archivio di studi scientifici. Funzioni, contenuti e nome possono cambiare.</p>
-<h4>3. Non è un servizio medico</h4><p>T.E.S.T.O. <b>non è un dispositivo medico</b>, non fa diagnosi e non cura. Le informazioni sono generali e non sostituiscono medico o dietista. Se hai malattie, infortuni, sei in gravidanza, prendi farmaci o hai avuto disturbi alimentari, parlane prima con un medico. Con dolore al petto, svenimento o mancanza di fiato insolita fermati e chiedi aiuto (emergenza 144).</p>
+<h4>3. Non è un servizio medico</h4><p>Trainova <b>non è un dispositivo medico</b>, non fa diagnosi e non cura. Le informazioni sono generali e non sostituiscono medico o dietista. Se hai malattie, infortuni, sei in gravidanza, prendi farmaci o hai avuto disturbi alimentari, parlane prima con un medico. Con dolore al petto, svenimento o mancanza di fiato insolita fermati e chiedi aiuto (emergenza 144).</p>
 <h4>4. Assistente IA</h4><p>Le risposte sono generate automaticamente, indicate come tali e possono contenere errori. Sei tu a decidere se seguirle e salvarle. Non dà indicazioni su farmaci con prescrizione né dosi, cicli o combinazioni di sostanze dopanti.</p>
 <h4>5. Doping</h4><p>Le sostanze dopanti sono trattate solo per informare su effetti e rischi per la salute. In Svizzera fabbricarle, importarle, venderle, procurarle o prescriverle è punibile (Legge sulla promozione dello sport).</p>
 <h4>6. Account</h4><p>Almeno 16 anni; dati corretti; password segreta; account personale. Puoi eliminarlo in ogni momento.</p>
@@ -42,7 +42,7 @@ const DOC = {
 <h4>9. Disponibilità</h4><p>Servizio gratuito in prova: non garantiamo che sia sempre disponibile o senza errori. Scarica ogni tanto i tuoi dati. In caso di chiusura avvisiamo almeno 30 giorni prima.</p>
 <h4>10. Responsabilità</h4><p>Nei limiti di legge non rispondiamo dei danni derivanti dall'uso dell'app o dall'aver seguito informazioni e piani. Non vale per danni causati intenzionalmente o per colpa grave.</p>
 <h4>11. Modifiche e diritto applicabile</h4><p>Le modifiche importanti vengono annunciate nell'app. Si applica il diritto svizzero; foro: Bellinzona, fatti salvi i fori imperativi (in particolare il domicilio del consumatore).</p>`],
-  impressum: ["Impressum", `<p><b>T.E.S.T.O.</b> – Training · Evolution · Strength · Transformation · Optimization</p>
+  impressum: ["Impressum", `<p><b>Trainova</b> – allenamento, alimentazione e coach IA basati sugli studi</p>
 <ul><li>Offerta da: ${T} (persona privata)</li><li>Indirizzo: ${IND}, Svizzera</li><li>Email: <a href="mailto:${EM}">${EM}</a></li><li>Responsabile dei contenuti e della protezione dei dati: ${T}</li></ul>
 <p>App di fitness e benessere in fase di prova. Non è un dispositivo medico.</p>`],
   crediti: ["Crediti e licenze", `<ul>

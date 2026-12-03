@@ -7,7 +7,8 @@ const es = (id) => S.mappaEs.get(id) || { id, n: id, p: [], s: [], img: [], i: [
 const RECUPERI = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 const fmtRec = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min` : `${s} s`);
 const recDi = (e) => +e.recupero || es(e.id).r || 90;
-const selRec = (attr, val) => `<select ${attr} aria-label="Recupero">${RECUPERI.map((r) => `<option value="${r}" ${+val === r ? "selected" : ""}>${fmtRec(r)}</option>`).join("")}</select>`;
+const fmtBreve = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`);
+const selRec = (attr, val) => `<select ${attr} aria-label="Recupero">${RECUPERI.map((r) => `<option value="${r}" ${+val === r ? "selected" : ""}>${fmtBreve(r)}</option>`).join("")}</select>`;
 const R = (id, serie, rip, recupero) => ({ id, serie, ripetizioni: rip, ...(recupero ? { recupero } : {}) });
 const PARTENZA = {
   fb: [
@@ -71,26 +72,60 @@ async function creaPartenza() {
 const sessioneCorrente = () => { try { return JSON.parse(localStorage.getItem("testo_sessione") || "null"); } catch { return null; } };
 const salvaCorrente = (s) => (s ? localStorage.setItem("testo_sessione", JSON.stringify(s)) : localStorage.removeItem("testo_sessione"));
 
+// ---------- utilità per le schermate ----------
+const serieTot = (sc) => sc.esercizi.reduce((t, e) => t + (+e.serie || 3), 0);
+const durataMin = (sc) => Math.max(10, Math.round(sc.esercizi.reduce((t, e) => t + (+e.serie || 3) * (40 + recDi(e)), 0) / 60));
+const muscoliDi = (sc, n = 4) => { const c = {}; sc.esercizi.forEach((e) => es(e.id).p.forEach((m) => (c[m] = (c[m] || 0) + (+e.serie || 3)))); return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n).map(([m]) => NOMI[m]); };
+const tonn = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}t` : `${Math.round(v)}kg`);
+const pollici = (sc, n = 4) => `<div class="pollici">${sc.esercizi.slice(0, n).map((e) => es(e.id).img?.[0] ? imgEs(es(e.id).img[0], "pollice", es(e.id).n) : `<span class="pollice"></span>`).join("")}${sc.esercizi.length > n ? `<span class="pollice piu">+${sc.esercizi.length - n}</span>` : ""}</div>`;
+const GIORNO3 = (g) => (g == null ? "—" : GIORNI_L[g].slice(0, 3));
+
 export async function render(el, param) {
   if (param?.startsWith("s-")) return storico(el, param.slice(2));
   if (param) return editor(el, param);
-  el.innerHTML = `<main class="stack"><p class="muted">Caricamento…</p></main>`;
-  const [schede, recenti] = await Promise.all([prova(() => db.schede()), prova(() => db.sessioniRecenti(15))]);
+  el.innerHTML = `<main class="stack"><div class="scheletro" style="height:240px"></div><div class="scheletro" style="height:120px"></div><div class="scheletro" style="height:120px"></div></main>`;
   const ch = oraCH();
-  const diOggi = (schede || []).filter((s) => s.giorno === ch.giorno);
+  const lun = new Date(ch.data); lun.setDate(lun.getDate() - ((lun.getDay() + 6) % 7)); lun.setHours(0, 0, 0, 0);
+  const da = new Date(lun.getTime() - 35 * 864e5).toISOString();
+  const [schede, recenti, serie] = await Promise.all([prova(() => db.schede()), prova(() => db.sessioniRecenti(20)), prova(() => db.serieDal(da))]);
+  const perSess = {};
+  for (const r of serie || []) { const x = (perSess[r.sessione_id] ||= { n: 0, v: 0, es: new Set() }); x.n++; x.v += (+r.kg || 0) * (+r.ripetizioni || 0); x.es.add(r.esercizio); }
+  const dI = (r) => new Date(r.inizio || r.creato);
+  const sett = (recenti || []).filter((r) => dI(r) >= lun);
+  const serieSett = (serie || []).filter((r) => new Date(r.creato) >= lun);
+  const obiettivo = +S.profilo?.allenamenti_sett || 3;
   const inCorso = sessioneCorrente();
   const ord = [...(schede || [])].sort((a, b) => ORDINE_GIORNI.indexOf(a.giorno ?? 9) - ORDINE_GIORNI.indexOf(b.giorno ?? 9));
+  const oggiFatto = sett.some((r) => dI(r).toDateString() === ch.data.toDateString());
+  const diOggi = ord.find((x) => x.giorno === ch.giorno);
+  const prossima = diOggi || ord.filter((x) => x.giorno != null).sort((a, b) => ((a.giorno - ch.giorno + 7) % 7) - ((b.giorno - ch.giorno + 7) % 7))[0] || ord[0];
+
+  let hero = "";
+  if (inCorso) {
+    const min = Math.round((Date.now() - inCorso.inizio) / 60000);
+    hero = `<a class="hero" href="#sessione"><span class="etichetta">In corso · ${min} min</span><h2 class="hero-tit">${esc(inCorso.nome)}</h2>${pollici(inCorso, 4)}<span class="btn primario pieno grande">${icona("allenamento", 18)} Riprendi</span></a>`;
+  } else if (prossima) {
+    const quando = prossima.giorno === ch.giorno ? (oggiFatto ? "Fatto oggi · puoi ripeterla" : "Oggi") : prossima.giorno != null ? `Prossima · ${GIORNI_L[prossima.giorno].toLowerCase()}` : "Pronta";
+    hero = `<section class="hero"><span class="etichetta">${quando}</span><h2 class="hero-tit">${esc(prossima.nome)}</h2>
+      <div class="row wrap" style="gap:6px">${muscoliDi(prossima).map((m) => `<span class="tag">${m}</span>`).join("")}</div>
+      ${pollici(prossima, 4)}
+      <div class="hero-dati"><div><b>${prossima.esercizi.length}</b><span>esercizi</span></div><div><b>${serieTot(prossima)}</b><span>serie</span></div><div><b>~${durataMin(prossima)}'</b><span>durata</span></div></div>
+      <button class="btn primario pieno grande" data-inizia="${prossima.id}">${icona("allenamento", 18)} Inizia ${esc(prossima.nome)}</button></section>`;
+  }
+
   el.innerHTML = `<main class="stack">
-  <header class="head"><h1>Allenamento</h1><button class="btn piccolo" id="libreria">Esercizi</button></header>
-  ${inCorso ? `<a class="card row between" href="#sessione" style="text-decoration:none;color:inherit;border-color:#FF2E43"><span><span class="etichetta">IN CORSO</span><br><b>${esc(inCorso.nome)}</b></span><span class="btn primario piccolo">Riprendi</span></a>` : ""}
-  ${!inCorso && diOggi.length ? diOggi.map((s) => `<section class="card stack-s"><span class="etichetta">OGGI · ${GIORNI_L[ch.giorno].toUpperCase()}</span><h2>${esc(s.nome)}</h2><p class="small muted">${s.esercizi.map((e) => esc(es(e.id).n)).join(" · ")}</p><button class="btn primario pieno" data-inizia="${s.id}">Inizia</button></section>`).join("") : ""}
-  <section class="stack-s"><div class="row between"><h3>Le tue schede</h3><a class="btn piccolo" href="#allenamento/nuova">${icona("piu", 16)} Nuova</a></div>
-  ${ord.length ? `<ul class="lista card piatta">${ord.map((s) => `<li class="row between"><a href="#allenamento/${s.id}" style="color:inherit;text-decoration:none;flex:1"><b>${esc(s.nome)}</b><br><span class="xs muted">${s.giorno != null ? GIORNI_L[s.giorno] : "Giorno libero"} · ${s.esercizi.length} esercizi</span></a><button class="btn piccolo" data-inizia="${s.id}">Inizia</button></li>`).join("")}</ul>`
-    : `<div class="card stack-s"><p class="small">Non hai ancora schede. Posso crearne di partenza in base ai tuoi ${S.profilo?.allenamenti_sett || 3} allenamenti a settimana, oppure chiedile all'assistente.</p><button class="btn primario pieno" id="partenza">Crea schede di partenza</button><a class="btn pieno" href="#assistente">Chiedi all'assistente</a></div>`}
-  <button class="btn pieno" id="libero">Allenamento libero</button></section>
-  ${(recenti || []).length ? `<section class="stack-s"><h3>Ultimi allenamenti</h3><ul class="lista card piatta">${recenti.map((r) => `<li><a class="row between" href="#allenamento/s-${r.id}" style="color:inherit;text-decoration:none"><span><b>${esc(r.nome || "Allenamento")}</b><br><span class="xs muted">${new Date(r.inizio || r.creato).toLocaleDateString("it-CH", { weekday: "long", day: "numeric", month: "long" })}${r.fine ? "" : " · non chiuso"}</span></span><span class="red">›</span></a></li>`).join("")}</ul></section>` : ""}
+  <header class="head"><div class="stack-s" style="gap:4px"><h1>Allenamento</h1><span class="etichetta">Settimana · ${sett.length}/${obiettivo} sedute · ${serieSett.length} serie · ${tonn(serieSett.reduce((t, r) => t + (+r.kg || 0) * (+r.ripetizioni || 0), 0))}</span></div><button class="btn piccolo" id="libreria">${icona("cerca", 16)} Esercizi</button></header>
+  ${hero}
+  <section class="stack-s"><div class="row between"><h3>Le tue schede</h3><span class="xs muted">${ord.length}</span></div>
+  ${ord.length ? `<div class="stack-s">${ord.map((x) => `<article class="scheda ${x.giorno === ch.giorno ? "oggi" : ""}">
+    <a class="scheda-giorno" href="#allenamento/${x.id}" aria-label="Modifica ${esc(x.nome)}"><b>${GIORNO3(x.giorno)}</b>${x.giorno === ch.giorno ? "<i>oggi</i>" : ""}</a>
+    <a class="scheda-corpo" href="#allenamento/${x.id}"><b>${esc(x.nome)}</b><span>${muscoliDi(x, 3).join(" · ") || "Nessun esercizio"}</span><span class="mono">${x.esercizi.length} es · ${serieTot(x)} serie · ~${durataMin(x)}'</span></a>
+    <button class="scheda-via" data-inizia="${x.id}" aria-label="Inizia ${esc(x.nome)}">${icona("allenamento", 18)}<span>Inizia</span></button></article>`).join("")}</div>`
+    : `<div class="card stack-s"><p class="small">Non hai ancora schede. Posso crearne di partenza in base al tuo profilo (${S.profilo?.allenamenti_sett || 3} allenamenti a settimana), oppure chiedile all'assistente.</p><button class="btn primario pieno" id="partenza">Crea schede di partenza</button><a class="btn pieno" href="#assistente">Chiedi all'assistente</a></div>`}
+  <div class="grid2"><a class="btn" href="#allenamento/nuova">${icona("piu", 16)} Nuova scheda</a><button class="btn" id="libero">Allenamento libero</button></div></section>
+  ${(recenti || []).length ? `<section class="stack-s"><h3>Storico</h3><div class="stack-s">${recenti.map((r) => { const d = dI(r), x = perSess[r.id], min = r.fine ? Math.round((new Date(r.fine) - d) / 60000) : null; return `<a class="storia" href="#allenamento/s-${r.id}"><span class="storia-data"><b>${d.getDate()}</b><i>${d.toLocaleDateString("it-CH", { month: "short" })}</i></span><span class="storia-corpo"><b>${esc(r.nome || "Allenamento")}</b><span class="mono">${x ? `${x.es.size} es · ${x.n} serie · ${tonn(x.v)}` : "nessuna serie"}${min != null ? ` · ${min}'` : " · non chiuso"}</span></span><span class="storia-freccia">›</span></a>`; }).join("")}</div></section>` : ""}
   </main>`;
-  $$("[data-inizia]", el).forEach((b) => (b.onclick = () => inizia((schede || []).find((s) => s.id === b.dataset.inizia))));
+  $$("[data-inizia]", el).forEach((b) => (b.onclick = () => inizia((schede || []).find((x) => x.id === b.dataset.inizia))));
   $("#partenza") && ($("#partenza").onclick = async () => { await creaPartenza(); render(el); });
   $("#libero").onclick = () => inizia({ id: null, nome: "Allenamento libero", esercizi: [] });
   $("#libreria").onclick = () => scegliEsercizio(null, null);
@@ -105,96 +140,139 @@ export async function inizia(scheda) {
 }
 
 // ---------- sessione in corso ----------
-let timer = null;
+let timer = null, orologio = null;
+const aperti = new Set(), chiusi = new Set();
 export async function sessione(el) {
   const s = sessioneCorrente();
   if (!s) { location.hash = "#allenamento"; return; }
-  el.innerHTML = `<main class="stack"><p class="muted">Caricamento…</p></main>`;
+  if (!el.querySelector(".sessione")) el.innerHTML = `<main class="stack"><div class="scheletro" style="height:120px"></div><div class="scheletro" style="height:300px"></div></main>`;
   const fatte = (await prova(() => db.serieDellaSessione(s.id))) || [];
   const precedenti = {};
   await Promise.all(s.esercizi.map(async (e) => { precedenti[e.id] = (await prova(() => db.ultimaVolta(e.id, s.id))) || []; }));
+  const totPrev = s.esercizi.reduce((t, e) => t + (+e.serie || 3), 0);
+  const totFatte = fatte.length;
+  const volume = fatte.reduce((t, r) => t + (+r.kg || 0) * (+r.ripetizioni || 0), 0);
+  let corrente = -1;
   const blocchi = s.esercizi.map((e, i) => {
     const x = es(e.id);
     const mie = fatte.filter((f) => f.esercizio === e.id).sort((a, b) => a.numero - b.numero);
     const prec = precedenti[e.id];
-    const n = Math.max(+e.serie || 3, mie.length + (mie.length >= (+e.serie || 3) ? 0 : 0));
+    const n = Math.max(+e.serie || 3, mie.length);
+    const finito = mie.length >= n;
+    if (!finito && corrente < 0) corrente = i;
+    const aperto = aperti.has(e.id) || (!chiusi.has(e.id) && i === corrente);
     const righe = [];
     for (let k = 1; k <= n; k++) {
       const f = mie.find((m) => m.numero === k);
       const p = prec.find((m) => m.numero === k) || prec[prec.length - 1];
-      righe.push(`<div class="serie-riga" data-es="${esc(e.id)}" data-n="${k}"><span class="mono small muted">${k}</span>
+      righe.push(`<div class="serie-riga ${f ? "fatta" : ""}" data-es="${esc(e.id)}" data-n="${k}"><span class="serie-n">${k}</span>
         <input inputmode="decimal" aria-label="Kg serie ${k}" placeholder="${p?.kg ?? "kg"}" value="${f?.kg ?? ""}" ${f ? "disabled" : ""} data-kg>
-        <input inputmode="numeric" aria-label="Ripetizioni serie ${k}" placeholder="${p?.ripetizioni ?? (e.ripetizioni || "rip")}" value="${f?.ripetizioni ?? ""}" ${f ? "disabled" : ""} data-rip>
+        <input inputmode="numeric" aria-label="Ripetizioni serie ${k}" placeholder="${p?.ripetizioni ?? (String(e.ripetizioni || "rip").split("-")[0])}" value="${f?.ripetizioni ?? ""}" ${f ? "disabled" : ""} data-rip>
         <button class="spunta" aria-pressed="${!!f}" aria-label="Serie ${k} fatta" data-id="${f?.id || ""}">${icona("spunta", 18)}</button></div>`);
     }
-    return `<section class="card stack-s"><div class="row">${x.img?.[0] ? `<button class="vedi-es" data-info="${esc(e.id)}" aria-label="Vedi esecuzione">${imgEs(x.img[0], "miniatura grande", x.n)}</button>` : ""}<div style="flex:1"><b>${esc(x.n)}</b><br><span class="xs muted">${e.serie || 3} × ${esc(e.ripetizioni || "8-12")} · recupero ${fmtRec(recDi(e))} · ${x.p.map((m) => NOMI[m]).join(", ")}</span></div><button class="btn testo xs" data-info="${esc(e.id)}">Come si fa</button></div>
-      <label class="row small" style="font-weight:600;flex-direction:row;align-items:center;gap:8px">Recupero ${selRec(`data-rec="${i}" style="min-height:38px;width:auto;flex:1"`, recDi(e))}</label>
-      <p class="xs ${prec.length ? "" : "muted"}">${prec.length ? `<b>Ultima volta:</b> ${prec.map((p) => `${p.kg ?? "–"} kg × ${p.ripetizioni ?? "–"}`).join(" · ")}` : "Prima volta con questo esercizio: scegli un peso con cui arrivi a 1-3 ripetizioni dal cedimento."}</p>
-      <div class="serie-riga xs muted"><span>#</span><span>kg</span><span>ripetizioni</span><span></span></div>${righe.join("")}
-      <div class="row"><button class="btn piccolo" data-aggiungi="${i}">${icona("piu", 14)} Serie</button><button class="btn piccolo" data-togli="${i}">Togli esercizio</button></div></section>`;
+    return `<section class="es-blocco ${finito ? "finito" : ""} ${i === corrente ? "attuale" : ""} ${aperto ? "aperto" : ""}" data-blocco="${esc(e.id)}">
+      <button class="es-testa" data-apri="${esc(e.id)}" aria-expanded="${aperto}">
+        <span class="es-num">${String(i + 1).padStart(2, "0")}</span>
+        ${x.img?.[0] ? imgEs(x.img[0], "es-foto", x.n) : `<span class="es-foto"></span>`}
+        <span class="es-nome"><b>${esc(x.n)}</b><span class="mono">${mie.length}/${n} serie · ${esc(e.ripetizioni || "8-12")} rip · rec ${fmtRec(recDi(e)).replace(" min", "'")}</span></span>
+        <span class="es-stato">${finito ? icona("spunta", 18) : `<i style="--p:${(mie.length / n) * 100}%"></i>`}</span>
+      </button>
+      <div class="es-dentro">
+        <p class="es-prec">${prec.length ? `Ultima volta <b class="mono">${prec.map((p) => `${p.kg ?? "–"}×${p.ripetizioni ?? "–"}`).join("  ")}</b>` : "Prima volta: scegli un peso con cui arrivi a 1-3 ripetizioni dal cedimento."}</p>
+        <div class="serie-riga intest"><span>#</span><span>kg</span><span>rip</span><span></span></div>${righe.join("")}
+        <div class="es-azioni"><button class="btn piccolo" data-aggiungi="${i}">${icona("piu", 14)} Serie</button>
+          <label class="rec-sel">Recupero ${selRec(`data-rec="${i}"`, recDi(e))}</label>
+          <button class="btn testo xs" data-info="${esc(e.id)}">Come si fa</button><button class="btn testo xs" data-togli="${i}" aria-label="Togli esercizio">${icona("cestino", 16)}</button></div>
+      </div></section>`;
   }).join("");
-  const min = Math.round((Date.now() - s.inizio) / 60000);
-  el.innerHTML = `<main class="stack"><header class="head"><div><span class="etichetta">IN CORSO · ${min} MIN</span><h1>${esc(s.nome)}</h1></div></header>
+  el.innerHTML = `<main class="stack sessione">
+  <header class="sess-testa"><div class="row between"><div><span class="etichetta">In corso</span><h1>${esc(s.nome)}</h1></div><span class="sess-orologio mono" id="orologio">00:00</span></div>
+    <div class="sess-dati"><span><b class="mono">${totFatte}</b>/${totPrev} serie</span><span><b class="mono">${tonn(volume)}</b> volume</span><span><b class="mono">${s.esercizi.length}</b> esercizi</span></div>
+    <div class="barra"><span style="width:${totPrev ? Math.min(100, (totFatte / totPrev) * 100) : 0}%"></span></div></header>
   ${blocchi || `<p class="muted small">Aggiungi il primo esercizio.</p>`}
   <button class="btn pieno" id="agg">${icona("piu", 16)} Aggiungi esercizio</button>
   <div class="grid2"><button class="btn pericolo" id="annulla">Annulla</button><button class="btn primario" id="fine">Termina</button></div></main>`;
+  clearInterval(orologio);
+  const tic = () => { const o = $("#orologio"); if (!o) return clearInterval(orologio); const t = Math.floor((Date.now() - s.inizio) / 1000); o.textContent = `${t >= 3600 ? Math.floor(t / 3600) + ":" : ""}${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+  tic(); orologio = setInterval(tic, 1000);
+  $$("[data-apri]", el).forEach((b) => (b.onclick = () => { const id = b.dataset.apri, blk = b.closest(".es-blocco"); const ora = !blk.classList.contains("aperto"); blk.classList.toggle("aperto", ora); b.setAttribute("aria-expanded", ora); if (ora) { aperti.add(id); chiusi.delete(id); } else { aperti.delete(id); chiusi.add(id); } }));
   $$("[data-info]", el).forEach((b) => (b.onclick = () => dettaglio(b.dataset.info)));
   $$("[data-aggiungi]", el).forEach((b) => (b.onclick = () => { s.esercizi[+b.dataset.aggiungi].serie = (+s.esercizi[+b.dataset.aggiungi].serie || 3) + 1; salvaCorrente(s); sessione(el); }));
-  $$("[data-rec]", el).forEach((sel) => (sel.onchange = () => { s.esercizi[+sel.dataset.rec].recupero = +sel.value; salvaCorrente(s); avviso("Recupero aggiornato per questo esercizio."); }));
-  $$("[data-togli]", el).forEach((b) => (b.onclick = () => { s.esercizi.splice(+b.dataset.togli, 1); salvaCorrente(s); sessione(el); }));
-  $("#agg").onclick = () => scegliEsercizio(null, (id) => { s.esercizi.push({ id, serie: 3, ripetizioni: "8-12", recupero: es(id).r }); salvaCorrente(s); chiudiModale(); sessione(el); });
+  $$("[data-rec]", el).forEach((sel) => (sel.onchange = () => { s.esercizi[+sel.dataset.rec].recupero = +sel.value; salvaCorrente(s); avviso("Recupero aggiornato."); }));
+  $$("[data-togli]", el).forEach((b) => (b.onclick = async () => { if (!(await conferma("Tolgo questo esercizio dall'allenamento di oggi?", "Togli", true))) return; s.esercizi.splice(+b.dataset.togli, 1); salvaCorrente(s); sessione(el); }));
+  $("#agg").onclick = () => scegliEsercizio(null, (id) => { s.esercizi.push({ id, serie: 3, ripetizioni: "8-12", recupero: es(id).r }); aperti.add(id); salvaCorrente(s); chiudiModale(); sessione(el); });
   $$(".serie-riga .spunta", el).forEach((b) => (b.onclick = async () => {
     const riga = b.closest(".serie-riga");
-    if (b.getAttribute("aria-pressed") === "true") {
-      await prova(() => db.eliminaSerie(b.dataset.id)); return sessione(el);
-    }
+    if (b.getAttribute("aria-pressed") === "true") { await prova(() => db.eliminaSerie(b.dataset.id)); return sessione(el); }
     const kgI = $("[data-kg]", riga), ripI = $("[data-rip]", riga);
     const kg = kgI.value !== "" ? Number(kgI.value.replace(",", ".")) : kgI.placeholder !== "kg" ? Number(kgI.placeholder) : null;
     const rip = ripI.value !== "" ? parseInt(ripI.value) : parseInt(ripI.placeholder) || null;
     if (rip == null || isNaN(rip)) return avviso("Scrivi le ripetizioni.");
+    b.setAttribute("aria-pressed", "true"); riga.classList.add("fatta");
     const r = await prova(() => db.aggiungiSerie({ sessione_id: s.id, esercizio: riga.dataset.es, numero: +riga.dataset.n, kg: isNaN(kg) ? null : kg, ripetizioni: rip }));
-    if (r) { const ex = s.esercizi.find((x) => x.id === riga.dataset.es); avviaRecupero(ex ? recDi(ex) : 90); sessione(el); }
+    if (r) { navigator.vibrate?.(15); const ex = s.esercizi.find((x) => x.id === riga.dataset.es); avviaRecupero(ex ? recDi(ex) : 90); sessione(el); }
+    else { b.setAttribute("aria-pressed", "false"); riga.classList.remove("fatta"); }
   }));
-  $("#fine").onclick = async () => { await prova(() => db.chiudiSessione(s.id), "Allenamento salvato."); salvaCorrente(null); fermaRecupero(); location.hash = "#oggi"; };
-  $("#annulla").onclick = async () => { if (!(await conferma("Annullo questo allenamento e cancello le serie segnate?", "Annulla allenamento", true))) return; await prova(() => db.eliminaSessione(s.id)); salvaCorrente(null); fermaRecupero(); location.hash = "#allenamento"; };
+  $("#fine").onclick = async () => {
+    if (!totFatte && !(await conferma("Non hai segnato nessuna serie. Chiudo lo stesso l'allenamento?", "Chiudi"))) return;
+    await prova(() => db.chiudiSessione(s.id), "Allenamento salvato."); salvaCorrente(null); fermaRecupero(); clearInterval(orologio); aperti.clear(); chiusi.clear(); location.hash = `#allenamento/s-${s.id}`;
+  };
+  $("#annulla").onclick = async () => { if (!(await conferma("Annullo questo allenamento e cancello le serie segnate?", "Annulla allenamento", true))) return; await prova(() => db.eliminaSessione(s.id)); salvaCorrente(null); fermaRecupero(); clearInterval(orologio); aperti.clear(); chiusi.clear(); location.hash = "#allenamento"; };
 }
 function avviaRecupero(sec) {
   fermaRecupero();
   const fine = Date.now() + sec * 1000;
   const box = document.createElement("div"); box.className = "timer"; box.id = "timer"; box.setAttribute("role", "timer");
+  box.innerHTML = `<div class="timer-testo"><span class="xs muted">Recupero</span><b id="t-val">0:00</b></div><button class="btn piccolo" id="t30">+30 s</button><button class="btn piccolo" id="tstop">Salta</button><i class="timer-barra"><span id="t-bar"></span></i>`;
   document.body.appendChild(box);
+  $("#t30", box).onclick = () => { const r = Math.max(0, Math.round((fine - Date.now()) / 1000)); fermaRecupero(); avviaRecupero(r + 30); };
+  $("#tstop", box).onclick = fermaRecupero;
   const tick = () => {
     const r = Math.max(0, Math.round((fine - Date.now()) / 1000));
-    box.innerHTML = `<span>Recupero ${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}</span><button class="btn piccolo" id="t30">+30 s</button><button class="btn piccolo" id="tstop">Stop</button>`;
-    $("#t30", box).onclick = () => { fermaRecupero(); avviaRecupero(r + 30); };
-    $("#tstop", box).onclick = fermaRecupero;
+    $("#t-val", box).textContent = `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`;
+    $("#t-bar", box).style.width = `${(r / sec) * 100}%`;
     if (r === 0) { navigator.vibrate?.([200, 100, 200]); avviso("Recupero finito: prossima serie."); fermaRecupero(); }
   };
-  tick(); timer = setInterval(tick, 1000);
+  tick(); timer = setInterval(tick, 500);
 }
 function fermaRecupero() { clearInterval(timer); $("#timer")?.remove(); }
 
 // ---------- editor scheda ----------
 async function editor(el, id) {
   const tutte = (await prova(() => db.schede())) || [];
-  const s = id === "nuova" ? { id: "nuova", nome: "", giorno: null, esercizi: [] } : tutte.find((x) => x.id === id);
+  const s = id === "nuova" ? { id: "nuova", nome: "", giorno: null, esercizi: [] } : structuredClone(tutte.find((x) => x.id === id) || null);
   if (!s) { location.hash = "#allenamento"; return; }
   const disegna = () => {
-    el.innerHTML = `<main class="stack"><a href="#allenamento" class="btn testo" style="align-self:flex-start">${icona("indietro", 18)} Allenamento</a>
-    <h1>${id === "nuova" ? "Nuova scheda" : "Modifica scheda"}</h1>
-    <label>Nome<input id="nome" value="${esc(s.nome)}" placeholder="Es. Upper A"></label>
-    <label>Giorno<select id="giorno"><option value="">Libero</option>${ORDINE_GIORNI.map((g) => `<option value="${g}" ${s.giorno === g ? "selected" : ""}>${GIORNI_L[g]}</option>`).join("")}</select></label>
-    <ul class="lista card piatta">${s.esercizi.map((e, i) => `<li class="stack-s"><div class="row"><button class="vedi-es" data-vedi="${esc(e.id)}" aria-label="Vedi esecuzione">${es(e.id).img?.[0] ? imgEs(es(e.id).img[0], "miniatura grande") : ""}</button><b style="flex:1">${esc(es(e.id).n)}</b><button class="btn testo" data-su="${i}" aria-label="Sposta su">↑</button><button class="btn testo" data-via="${i}" aria-label="Togli">${icona("cestino", 18)}</button></div>
-      <div class="grid3"><label>Serie<input inputmode="numeric" data-serie="${i}" value="${esc(e.serie)}"></label><label>Ripetizioni<input data-rip="${i}" value="${esc(e.ripetizioni)}"></label><label>Recupero${selRec(`data-recs="${i}"`, recDi(e))}</label></div></li>`).join("") || `<li class="small muted">Nessun esercizio.</li>`}</ul>
-    <button class="btn pieno" id="agg">${icona("piu", 16)} Aggiungi esercizio</button>
-    <button class="btn primario pieno" id="salva">Salva scheda</button>
-    ${id !== "nuova" ? `<button class="btn pericolo pieno" id="elimina">Elimina scheda</button>` : ""}</main>`;
-    const leggi = () => { s.nome = $("#nome").value; s.giorno = $("#giorno").value === "" ? null : +$("#giorno").value; $$("[data-serie]").forEach((x) => (s.esercizi[+x.dataset.serie].serie = +x.value || 3)); $$("[data-rip]").forEach((x) => (s.esercizi[+x.dataset.rip].ripetizioni = x.value)); $$("[data-recs]").forEach((x) => (s.esercizi[+x.dataset.recs].recupero = +x.value)); };
+    el.innerHTML = `<main class="stack">
+    <a href="#allenamento" class="btn testo" style="align-self:flex-start">${icona("indietro", 18)} Allenamento</a>
+    <header class="stack-s"><span class="etichetta">${id === "nuova" ? "Nuova scheda" : "Modifica scheda"}</span>
+    <input id="nome" class="input-titolo" value="${esc(s.nome)}" placeholder="Nome, es. Upper A" aria-label="Nome della scheda"></header>
+    <section class="stack-s"><h3>Giorno</h3><div class="giorni-scelta">${[null, ...ORDINE_GIORNI].map((g) => `<button class="chip" data-g="${g ?? ""}" aria-pressed="${s.giorno === g}">${g == null ? "Libero" : GIORNI_L[g].slice(0, 3)}</button>`).join("")}</div></section>
+    <div class="kpi"><div><b>${s.esercizi.length}</b><span>esercizi</span></div><div><b>${serieTot(s)}</b><span>serie</span></div><div><b>~${s.esercizi.length ? durataMin(s) : 0}'</b><span>durata</span></div></div>
+    <section class="stack-s"><h3>Esercizi</h3>
+    ${s.esercizi.map((e, i) => { const x = es(e.id); return `<article class="ed-es">
+      <div class="ed-testa"><span class="es-num">${String(i + 1).padStart(2, "0")}</span><button class="vedi-es" data-vedi="${esc(e.id)}" aria-label="Vedi esecuzione">${x.img?.[0] ? imgEs(x.img[0], "es-foto", x.n) : `<span class="es-foto"></span>`}</button>
+        <span class="es-nome"><b>${esc(x.n)}</b><span>${x.p.map((m) => NOMI[m]).join(", ")}</span></span>
+        <span class="ed-ordine"><button class="btn testo" data-su="${i}" aria-label="Sposta su" ${i === 0 ? "disabled" : ""}>↑</button><button class="btn testo" data-giu="${i}" aria-label="Sposta giù" ${i === s.esercizi.length - 1 ? "disabled" : ""}>↓</button></span></div>
+      <div class="ed-campi">
+        <div class="passo"><span>Serie</span><div><button data-meno="${i}" aria-label="Meno serie">−</button><b class="mono">${+e.serie || 3}</b><button data-piu="${i}" aria-label="Più serie">+</button></div></div>
+        <label>Ripetizioni<input data-rip="${i}" value="${esc(e.ripetizioni ?? "8-12")}" inputmode="text"></label>
+        <label>Recupero${selRec(`data-recs="${i}"`, recDi(e))}</label>
+      </div>
+      <button class="btn testo xs ed-via" data-via="${i}">${icona("cestino", 14)} Togli</button></article>`; }).join("") || `<p class="small muted">Nessun esercizio: aggiungi il primo.</p>`}
+    <button class="btn pieno" id="agg">${icona("piu", 16)} Aggiungi esercizio</button></section>
+    ${id !== "nuova" ? `<button class="btn pericolo pieno" id="elimina">Elimina scheda</button>` : ""}
+    <div class="barra-salva"><button class="btn primario pieno grande" id="salva">Salva scheda</button></div></main>`;
+    const leggi = () => { s.nome = $("#nome").value; $$("[data-rip]").forEach((x) => (s.esercizi[+x.dataset.rip].ripetizioni = x.value)); $$("[data-recs]").forEach((x) => (s.esercizi[+x.dataset.recs].recupero = +x.value)); };
+    $$("[data-g]").forEach((b) => (b.onclick = () => { leggi(); s.giorno = b.dataset.g === "" ? null : +b.dataset.g; disegna(); }));
+    $$("[data-meno]").forEach((b) => (b.onclick = () => { leggi(); const e = s.esercizi[+b.dataset.meno]; e.serie = Math.max(1, (+e.serie || 3) - 1); disegna(); }));
+    $$("[data-piu]").forEach((b) => (b.onclick = () => { leggi(); const e = s.esercizi[+b.dataset.piu]; e.serie = Math.min(10, (+e.serie || 3) + 1); disegna(); }));
     $$("[data-via]").forEach((b) => (b.onclick = () => { leggi(); s.esercizi.splice(+b.dataset.via, 1); disegna(); }));
     $$("[data-su]").forEach((b) => (b.onclick = () => { leggi(); const i = +b.dataset.su; if (i > 0) [s.esercizi[i - 1], s.esercizi[i]] = [s.esercizi[i], s.esercizi[i - 1]]; disegna(); }));
+    $$("[data-giu]").forEach((b) => (b.onclick = () => { leggi(); const i = +b.dataset.giu; if (i < s.esercizi.length - 1) [s.esercizi[i + 1], s.esercizi[i]] = [s.esercizi[i], s.esercizi[i + 1]]; disegna(); }));
     $$("[data-vedi]").forEach((b) => (b.onclick = () => dettaglio(b.dataset.vedi)));
     $("#agg").onclick = () => { leggi(); scegliEsercizio(null, (eid) => { s.esercizi.push({ id: eid, serie: 3, ripetizioni: "8-12", recupero: es(eid).r }); chiudiModale(); disegna(); }); };
-    $("#salva").onclick = async () => { leggi(); if (!s.nome.trim()) return avviso("Dai un nome alla scheda."); const ok = await prova(() => db.salvaScheda(s), "Scheda salvata."); if (ok !== undefined) location.hash = "#allenamento"; };
+    $("#salva").onclick = async () => { leggi(); if (!s.nome.trim()) { $("#nome").focus(); return avviso("Dai un nome alla scheda."); } const ok = await prova(() => db.salvaScheda(s), "Scheda salvata."); if (ok !== undefined) location.hash = "#allenamento"; };
     $("#elimina") && ($("#elimina").onclick = async () => { if (await conferma("Elimino questa scheda? Lo storico degli allenamenti resta.", "Elimina", true)) { await prova(() => db.eliminaScheda(s.id)); location.hash = "#allenamento"; } });
   };
   disegna();
@@ -269,7 +347,7 @@ async function storico(el, sid) {
   const volume = (serie || []).reduce((t, r) => t + (+r.kg || 0) * (+r.ripetizioni || 0), 0);
   el.innerHTML = `<main class="stack">
   <a class="btn testo xs" href="#allenamento" style="align-self:flex-start">‹ Allenamento</a>
-  <header class="stack-s"><label>Nome<input id="nome-s" value="${esc(sess.nome || "Allenamento")}" maxlength="60"></label>
+  <header class="stack-s"><span class="etichetta">Allenamento fatto</span><input id="nome-s" class="input-titolo" aria-label="Nome dell'allenamento" value="${esc(sess.nome || "Allenamento")}" maxlength="60">
   <p class="small muted">${inizio.toLocaleDateString("it-CH", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${inizio.toLocaleTimeString("it-CH", { hour: "2-digit", minute: "2-digit" })}${durata != null ? ` · ${durata} min` : " · non chiuso"}</p></header>
   <div class="kpi"><div><b class="mono">${gruppi.length}</b><span>esercizi</span></div><div><b class="mono">${(serie || []).length}</b><span>serie</span></div><div><b class="mono">${volume >= 1000 ? (volume / 1000).toFixed(1) + "t" : Math.round(volume) + "kg"}</b><span>volume</span></div></div>
   ${gruppi.length ? gruppi.map((g) => { const x = es(g.id); return `<section class="card stack-s"><div class="row">${x.img?.[0] ? `<button class="vedi-es" data-vedi="${esc(g.id)}">${imgEs(x.img[0], "miniatura grande", x.n)}</button>` : ""}<b style="flex:1">${esc(x.n)}</b></div>

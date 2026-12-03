@@ -19,7 +19,7 @@ const r0 = (x) => Math.round(x || 0), r1 = (x) => Math.round((x || 0) * 10) / 10
 export async function render(el, param) {
   const ch = oraCH();
   const data = param && /^\d{4}-\d{2}-\d{2}$/.test(param) ? param : ch.iso;
-  el.innerHTML = `<main class="stack"><p class="muted">Caricamento…</p></main>`;
+  if (!el.querySelector(".dieta")) el.innerHTML = `<main class="stack"><div class="scheletro" style="height:60px"></div><div class="scheletro" style="height:170px"></div><div class="scheletro" style="height:120px"></div></main>`;
   let A;
   try { A = await alimenti(); } catch { el.innerHTML = `<main class="stack"><p>Banca dati degli alimenti non disponibile.</p></main>`; return; }
   const [righe, voci] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci())]);
@@ -35,29 +35,37 @@ export async function render(el, param) {
   const presenti = new Set((voci || []).filter((v) => v.tipo === "integratore").map((v) => v.titolo.toLowerCase()));
   const cons = consigliIntegratori(p).filter((c) => ![...presenti].some((x) => x.includes(c.titolo.split(" ")[0].toLowerCase())));
   const giaIntegratori = (voci || []).filter((v) => v.tipo === "integratore");
-  el.innerHTML = `<main class="stack">
-  <header class="head"><h1>Dieta</h1></header>
-  <div class="row between"><a class="btn piccolo" href="#dieta/${sposta(-1)}" aria-label="Giorno prima">${icona("indietro", 16)}</a><b>${data === ch.iso ? "Oggi" : d.toLocaleDateString("it-CH", { weekday: "long", day: "numeric", month: "long" })}</b><a class="btn piccolo" href="#dieta/${sposta(1)}" aria-label="Giorno dopo" style="transform:scaleX(-1)">${icona("indietro", 16)}</a></div>
-  <section class="card stack-s"><div class="row between"><h3>Nutrienti del giorno</h3><span class="xs muted">${f ? `obiettivo ${esc(p.obiettivo)}` : "completa peso e altezza nel profilo"}</span></div>
-  <ul class="lista">${riga("Calorie", t.kcal, rif.kcal, "kcal")}${riga("Proteine", t.p, rif.p || r0((p.peso_kg || 75) * 1.6), "g")}${riga("Carboidrati", t.cho, rif.cho || 300, "g")}${riga("di cui zuccheri", t.zu, rif.zu, "g", true, "OMS, zuccheri totali")}${riga("Fibre", t.fi, rif.fi, "g")}${riga("Grassi", t.gr, rif.gr || 80, "g")}${riga("di cui saturi", t.sat, rif.sat, "g", true, "OMS")}${riga("Sale", t.sale, rif.sale, "g", true, "OMS")}</ul></section>
-  <details class="card"><summary class="row between" style="cursor:pointer"><h3>Vitamine e minerali</h3><span class="xs muted">D-A-CH</span></summary><ul class="lista">
+  const anello = (v, max) => { const C = 2 * Math.PI * 52, q = max ? Math.min(1, v / max) : 0; return `<svg viewBox="0 0 120 120" width="120" height="120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--raised2)" stroke-width="9"/><circle cx="60" cy="60" r="52" fill="none" stroke="var(--red)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - q)}" transform="rotate(-90 60 60)" style="transition:stroke-dashoffset .8s var(--ease)"/></svg>`; };
+  const macro = (n, v, max, u = "g") => { const pc = max ? Math.min(100, (v / max) * 100) : 0; return `<div class="macro"><div class="row between"><span>${n}</span><span class="mono"><b>${r0(v)}</b><span class="muted">/${max}${u}</span></span></div><div class="barra"><span style="width:${pc}%"></span></div></div>`; };
+  const resto = Math.max(0, (rif.kcal || 0) - t.kcal);
+  el.innerHTML = `<main class="stack dieta">
+  <header class="head"><div class="stack-s" style="gap:4px"><h1>Dieta</h1><span class="etichetta">${f ? `Obiettivo ${esc(p.obiettivo)} · ${rif.kcal} kcal` : "Completa peso e altezza nel profilo"}</span></div>
+    <div class="data-nav"><a href="#dieta/${sposta(-1)}" aria-label="Giorno prima">${icona("indietro", 16)}</a><b>${data === ch.iso ? "Oggi" : d.toLocaleDateString("it-CH", { weekday: "short", day: "numeric", month: "numeric" })}</b><a href="#dieta/${sposta(1)}" aria-label="Giorno dopo" style="transform:scaleX(-1)">${icona("indietro", 16)}</a></div></header>
+  <section class="card mirino dieta-sintesi">
+    <div class="anello-kcal">${anello(t.kcal, rif.kcal)}<div><b class="mono">${r0(t.kcal)}</b><span>kcal</span></div></div>
+    <div class="stack-s" style="flex:1;min-width:0">${macro("Proteine", t.p, rif.p || r0((p.peso_kg || 75) * 1.6))}${macro("Carboidrati", t.cho, rif.cho || 300)}${macro("Grassi", t.gr, rif.gr || 80)}
+    <span class="xs ${resto ? "muted" : "ok"}">${rif.kcal ? (resto ? `Ancora <b class="mono">${r0(resto)}</b> kcal oggi` : "Obiettivo calorie raggiunto") : ""}</span></div>
+  </section>
+  <details class="card dettagli"><summary class="row between"><h3>Qualità e micronutrienti</h3><span class="xs muted">OMS · D-A-CH ›</span></summary><ul class="lista">
+  ${riga("Fibre", t.fi, rif.fi, "g")}${riga("Zuccheri", t.zu, rif.zu, "g", true, "totali")}${riga("Grassi saturi", t.sat, rif.sat, "g", true)}${riga("Sale", t.sale, rif.sale, "g", true)}
   ${riga("Vitamina D", t.vd, rif.vd, "µg")}${riga("Vitamina B12", t.b12, rif.b12, "µg")}${riga("Vitamina C", t.vc, rif.vc, "mg")}${riga("Calcio", t.ca, rif.ca, "mg")}${riga("Ferro", t.fe, rif.fe, "mg")}${riga("Magnesio", t.mg, rif.mg, "mg")}${riga("Potassio", t.k, rif.k, "mg")}</ul>
   <p class="xs muted">La vitamina D viene soprattutto dal sole, non dal cibo: per questo è quasi sempre bassa nel diario.</p></details>
   ${!(righe || []).length ? `<button class="btn pieno" id="copia-ieri">Copia tutti i pasti di ieri</button>` : ""}
-  ${PASTI.lista.map(([k, n]) => { const rr = (righe || []).filter((r) => r.pasto === k); const kc = rr.reduce((s, r) => s + (A.mappa.get(r.alimento)?.kcal || 0) * r.grammi / 100, 0);
-    return `<section class="card stack-s"><div class="row between"><h2>${n}</h2><span class="mono small muted">${r0(kc)} kcal</span></div>
-    ${rr.length ? `<ul class="lista">${rr.map((r) => { const a = A.mappa.get(r.alimento); return `<li class="row between"><span class="small" style="flex:1">${esc(a?.n || r.alimento)}<br><span class="xs muted mono">${r0(r.grammi)} g · ${r0((a?.kcal || 0) * r.grammi / 100)} kcal · P ${r1((a?.p || 0) * r.grammi / 100)} g</span></span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 18)}</button></li>`; }).join("")}</ul>` : ""}
-    <div class="row between"><div class="row" style="gap:6px"><button class="btn piccolo" data-agg="${k}">${icona("piu", 14)} Aggiungi</button><button class="btn piccolo" data-copia="${k}" data-nome="${esc(n)}">Copia da…</button></div>${k === `spuntino-${PASTI.prossimo - 1}` && !rr.length ? `<button class="btn testo xs" data-togli-sp>Togli</button>` : ""}</div></section>`; }).join("")}
+  ${PASTI.lista.map(([k, n]) => { const rr = (righe || []).filter((r) => r.pasto === k); const tt = rr.reduce((s, r) => { const a = A.mappa.get(r.alimento) || {}; s.k += (a.kcal || 0) * r.grammi / 100; s.p += (a.p || 0) * r.grammi / 100; return s; }, { k: 0, p: 0 });
+    return `<section class="pasto ${rr.length ? "" : "vuoto"}"><div class="pasto-testa"><div><h2>${n}</h2><span class="mono xs muted">${r0(tt.k)} kcal · P ${r0(tt.p)} g</span></div>
+      <div class="pasto-azioni"><button class="icona-btn" data-copia="${k}" data-nome="${esc(n)}" aria-label="Copia in ${esc(n)}">${icona("copia", 18)}</button><button class="icona-btn primo" data-agg="${k}" aria-label="Aggiungi a ${esc(n)}">${icona("piu", 18)}</button></div></div>
+    ${rr.length ? `<ul class="cibi">${rr.map((r) => { const a = A.mappa.get(r.alimento); return `<li><span class="cibo-nome">${esc(a?.n || r.alimento)}</span><span class="mono cibo-val">${r0(r.grammi)} g · ${r0((a?.kcal || 0) * r.grammi / 100)} kcal</span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 16)}</button></li>`; }).join("")}</ul>`
+      : `<button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi alimento</button>`}
+    ${k === `spuntino-${PASTI.prossimo - 1}` && !rr.length ? `<button class="btn testo xs" data-togli-sp style="align-self:flex-start">Togli questo spuntino</button>` : ""}</section>`; }).join("")}
   <button class="btn pieno" id="nuovo-sp">${icona("piu", 16)} Aggiungi uno spuntino</button>
-  <section class="card stack-s"><div class="row between"><h2>Integratori e vitamine</h2><span class="etichetta red">FACOLTATIVI</span></div>
-  ${giaIntegratori.length ? `<h3>Nella tua giornata</h3><ul class="lista">${giaIntegratori.map((v) => `<li class="row between small"><span><b>${esc(v.titolo)}</b><br><span class="xs muted">${esc(v.dettaglio || "")}</span></span><span class="mono">${esc(v.ora)}</span></li>`).join("")}</ul>` : ""}
-  ${cons.length ? `<h3>Consigliati per te</h3><p class="xs muted">Basati sugli studi e sul tuo profilo. Se ti interessano, aggiungili: finiscono nel calendario con il promemoria.</p>
-  ${cons.map((c, i) => `<div class="card piatta stack-s" style="padding:12px"><div class="row between"><b>${esc(c.titolo)}</b><span class="mono xs red" aria-label="Solidità delle prove">${c.stelle}</span></div>
-  <div class="grid2"><div class="card piatta" style="padding:8px"><span class="etichetta">QUANTO</span><br><b class="small">${esc(c.qty)}</b></div><div class="card piatta" style="padding:8px"><span class="etichetta">QUANDO</span><br><b class="small">${esc(c.ora)}${c.giorni ? " · giorni di allenamento" : ""}</b></div></div>
-  <p class="small muted">${esc(c.perche)}</p>${c.avviso ? `<p class="xs warn">${esc(c.avviso)}</p>` : ""}
-  <div class="row between"><span class="fonte">${esc(c.fonte)}</span><button class="btn primario piccolo" data-int="${i}">Aggiungi alla giornata</button></div></div>`).join("")}` : `<p class="small muted">Hai già aggiunto tutti i consigli per il tuo profilo.</p>`}
-  <h3>Meglio evitare</h3><ul class="lista">${DA_EVITARE.map((x) => `<li class="small"><b class="warn">${esc(x.titolo)}</b><br><span class="muted">${esc(x.perche)}</span> <span class="fonte">${esc(x.fonte)}</span></li>`).join("")}</ul>
-  <p class="xs muted">Quantità entro i limiti di sicurezza per adulti. In gravidanza, con malattie o farmaci chiedi prima al medico.</p></section>
+  <section class="stack-s"><div class="row between"><h3>Integratori e vitamine</h3><span class="xs muted">facoltativi</span></div>
+  ${giaIntegratori.length ? `<div class="card stack-s"><span class="xs muted">Nella tua giornata</span>${giaIntegratori.map((v) => `<div class="row between small"><span><b>${esc(v.titolo)}</b> <span class="xs muted">${esc(v.dettaglio || "")}</span></span><span class="mono">${esc(v.ora)}</span></div>`).join("")}</div>` : ""}
+  ${cons.length ? cons.map((c, i) => `<article class="integ"><div class="row between"><b>${esc(c.titolo)}</b><span class="mono xs red" aria-label="Solidità delle prove">${c.stelle}</span></div>
+    <div class="integ-dati"><span><i>Quanto</i>${esc(c.qty)}</span><span><i>Quando</i>${esc(c.ora)}${c.giorni ? " · allenamento" : ""}</span></div>
+    <p class="small muted">${esc(c.perche)}</p>${c.avviso ? `<p class="xs warn">${esc(c.avviso)}</p>` : ""}
+    <div class="row between"><span class="fonte">${esc(c.fonte)}</span><button class="btn primario piccolo" data-int="${i}">${icona("piu", 14)} Alla giornata</button></div></article>`).join("") : `<p class="small muted">Hai già aggiunto tutti i consigli per il tuo profilo.</p>`}
+  <details class="card dettagli"><summary class="row between"><h3>Meglio evitare</h3><span class="xs muted">${DA_EVITARE.length} ›</span></summary><ul class="lista">${DA_EVITARE.map((x) => `<li class="small"><b class="warn">${esc(x.titolo)}</b><br><span class="muted">${esc(x.perche)}</span> <span class="fonte">${esc(x.fonte)}</span></li>`).join("")}</ul>
+  <p class="xs muted">Quantità entro i limiti di sicurezza per adulti. In gravidanza, con malattie o farmaci chiedi prima al medico.</p></details></section>
   <p class="xs muted">Valori nutritivi: Banca dati svizzera dei valori nutritivi (USAV). Riferimenti: OMS per zuccheri, saturi, sale; D-A-CH per fibre, vitamine e minerali.</p></main>`;
   $$("[data-del]", el).forEach((b) => (b.onclick = async () => { await prova(() => db.eliminaAlimento(b.dataset.del)); render(el, data); }));
   $("#nuovo-sp").onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), PASTI.prossimo); } catch {} render(el, data).then(() => { const b = $$(`[data-agg="spuntino-${PASTI.prossimo}"]`, el)[0]; b?.scrollIntoView({ block: "center" }); }); };

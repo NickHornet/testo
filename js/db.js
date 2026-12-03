@@ -172,7 +172,7 @@ export async function traduzione(esercizio) {
 }
 export async function serieDal(dataISO) {
   if (!ONLINE) return L.get("serie", []).filter((s) => s.creato >= dataISO);
-  const { data, error } = await sb.from("serie").select("esercizio,creato,kg,ripetizioni").gte("creato", dataISO); err(error); return data;
+  const { data, error } = await sb.from("serie").select("sessione_id,esercizio,creato,kg,ripetizioni").gte("creato", dataISO); err(error); return data;
 }
 
 // ---------- diario alimentare ----------
@@ -213,7 +213,7 @@ export async function chiediAssistente(corpo) {
 // ---------- privacy ----------
 export async function esportaTutto() {
   const tabelle = ["profili", "consensi", "calendario", "fatti", "schede", "sessioni", "serie", "diario"];
-  const out = { esportato: new Date().toISOString(), app: "T.E.S.T.O." };
+  const out = { esportato: new Date().toISOString(), app: "Trainova" };
   if (!ONLINE) { for (const t of tabelle) out[t] = L.get(t === "profili" ? "profilo" : t, null); return out; }
   for (const t of tabelle) { const { data } = await sb.from(t).select("*"); out[t] = data; }
   return out;

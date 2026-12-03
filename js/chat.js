@@ -14,7 +14,7 @@ const PER_STILE = {
   fitness: "Quanto devo allenarmi a settimana per stare in salute?",
   ibrido: "Come combino corsa e pesi senza perdere muscolo?",
 };
-const SUGGERIMENTI = () => ["Fammi una dieta in base al mio profilo e ai miei orari", "Crea una scheda adatta al mio profilo", PER_STILE[S.profilo?.stile] || PER_STILE.bodybuilding, "Quante proteine mi servono?", "Quali integratori hanno senso per me?"];
+const SUGGERIMENTI = () => [["dieta", "Dieta", "Fammi una dieta in base al mio profilo e ai miei orari"], ["allenamento", "Scheda", "Crea una scheda adatta al mio profilo"], ["assistente", "Tecnica", PER_STILE[S.profilo?.stile] || PER_STILE.bodybuilding], ["cerca", "Proteine", "Quante proteine mi servono?"], ["piu", "Integratori", "Quali integratori hanno senso per me?"], ["calendario", "Recupero", "Come miglioro sonno e recupero tra gli allenamenti?"]];
 
 // esercizi da mandare all'IA: i principali più quelli tipici del tipo di allenamento (max ~150 righe)
 function listaEsercizi() {
@@ -49,36 +49,39 @@ export async function render(el) {
   }
   const avvisoVisto = localStorage.getItem("testo_avviso_ia") === "1";
   const msgs = leggi();
-  el.innerHTML = `<main class="stack">
-  <header class="head"><div><h1>Assistente IA</h1><span class="etichetta">INTELLIGENZA ARTIFICIALE · STUDI DELL'ARCHIVIO</span></div><button class="btn piccolo" id="nuova">Nuova chat</button></header>
-  ${avvisoVisto ? "" : `<section class="card stack-s" style="border-color:#FFB35C"><span class="etichetta warn">PRIMA DI INIZIARE</span><p class="small">Le risposte sono generate da un'<b>intelligenza artificiale</b> sulla base di studi scientifici. Possono contenere errori e non sostituiscono il parere di un medico o di un dietista.</p><button class="btn pieno" id="capito">Ho capito</button></section>`}
-  <div class="chat" id="chat">${msgs.length ? msgs.map(bolla).join("") : `<div class="stack-s"><p class="small muted">Prova a chiedere:</p>${SUGGERIMENTI().map((s) => `<button class="chip" data-s="${esc(s)}" style="justify-content:flex-start;text-align:left;min-height:40px">${esc(s)}</button>`).join("")}</div>`}</div>
-  <p class="xs muted" style="text-align:center">Assistente IA: le risposte possono contenere errori. Non è un parere medico. Su sostanze dopanti parla solo dei rischi per la salute.</p>
-  <form id="f" class="row" style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--bg);padding:8px 0"><label class="sr" for="d">Domanda</label><textarea id="d" rows="1" placeholder="Chiedi all'assistente IA…" style="min-height:50px;height:50px"></textarea><button class="btn primario" aria-label="Invia" style="width:52px;flex:none">${icona("invia", 20)}</button></form></main>`;
+  el.innerHTML = `<main class="stack chat-pagina">
+  <header class="head"><div class="stack-s" style="gap:4px"><h1>Coach IA</h1><span class="etichetta">Risposte basate sugli studi dell'archivio</span></div>${msgs.length ? `<button class="btn piccolo" id="nuova">${icona("piu", 16)} Nuova</button>` : ""}</header>
+  ${avvisoVisto ? "" : `<section class="avviso-ia"><span class="etichetta warn">Prima di iniziare</span><p class="small">Le risposte sono generate da un'<b>intelligenza artificiale</b> sulla base di studi scientifici. Possono contenere errori e non sostituiscono il parere di un medico o di un dietista.</p><button class="btn piccolo" id="capito">Ho capito</button></section>`}
+  <div class="chat" id="chat">${msgs.length ? msgs.map(bolla).join("") : `<div class="chat-vuota"><div class="chat-intro"><span class="chat-logo">${icona("assistente", 26)}</span><p><b>Chiedimi di allenamento, dieta, integratori e recupero.</b><br><span class="small muted">Rispondo con i tuoi dati del profilo e cito gli studi.</span></p></div>
+    <div class="sugg">${SUGGERIMENTI().map(([ic, t, q]) => `<button data-s="${esc(q)}"><span class="sugg-ic">${icona(ic, 16)}</span><b>${t}</b><span>${esc(q)}</span></button>`).join("")}</div></div>`}</div>
+  <form id="f" class="chat-input"><label class="sr" for="d">Domanda</label><textarea id="d" rows="1" placeholder="Scrivi una domanda…"></textarea><button class="invia" aria-label="Invia">${icona("invia", 18)}</button></form>
+  <p class="xs muted" style="text-align:center">L'IA può sbagliare e non sostituisce il medico. Sul doping parla solo dei rischi.</p></main>`;
   $("#capito") && ($("#capito").onclick = () => { localStorage.setItem("testo_avviso_ia", "1"); render(el); });
-  $("#nuova").onclick = () => { scrivi([]); render(el); };
+  $("#nuova") && ($("#nuova").onclick = () => { scrivi([]); render(el); });
   $$("[data-s]", el).forEach((b) => (b.onclick = () => invia(el, b.dataset.s)));
   attivaPiani(el);
   $("#f").onsubmit = (e) => { e.preventDefault(); const t = $("#d").value.trim(); if (t) invia(el, t); };
   const pre = sessionStorage.getItem("testo_domanda"); if (pre) { sessionStorage.removeItem("testo_domanda"); $("#d").value = pre; }
+  const cresci = () => { const t = $("#d"); t.style.height = "auto"; t.style.height = Math.min(140, t.scrollHeight) + "px"; };
+  $("#d").oninput = cresci; if ($("#d").value) cresci();
   $("#d").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); $("#f").requestSubmit(); } };
   const ultimo = $("#chat").lastElementChild; ultimo?.scrollIntoView({ block: "start" });
 }
 function bolla(m, i) {
   if (m.role === "user") return `<div class="msg-utente">${esc(m.content)}</div>`;
   const { testo, piano } = estraiPiano(m.content);
-  return `<div class="msg-ia card stack-s"><span class="etichetta-ia">ASSISTENTE IA</span><div class="corpo-testo small">${markdown(testo)}</div>
+  return `<div class="msg-ia stack-s"><span class="etichetta-ia">Coach IA</span><div class="corpo-testo small">${markdown(testo)}</div>
   ${piano ? cardPiano(piano, i) : ""}
   ${m.fonti?.length ? `<div class="row wrap" style="gap:6px">${m.fonti.map((f) => `<span class="fonte">${esc(f)}</span>`).join("")}</div>` : ""}
-  <span class="xs muted" style="border-top:1px solid var(--line);padding-top:8px">Risposta generata dall'IA · verifica le fonti citate</span></div>`;
+  <span class="xs muted">Generato dall'IA · verifica le fonti citate</span></div>`;
 }
 function cardPiano(piano, i) {
   if (piano.tipo === "calendario" && Array.isArray(piano.voci)) {
     const n = piano.voci.length;
-    return `<div class="card piatta stack-s" style="border-color:#FF2E43"><b class="small">Piano giornaliero · ${n} voci</b><ul class="lista xs">${piano.voci.slice(0, 12).map((v) => `<li><span class="mono">${esc(v.ora)}</span> ${esc(v.titolo)} <span class="muted">· ${(v.giorni || []).map((g) => GIORNI_L[g]?.slice(0, 3)).join(" ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvalo</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
+    return `<div class="card piatta mirino stack-s"><b class="small">Piano giornaliero · ${n} voci</b><ul class="lista xs">${piano.voci.slice(0, 12).map((v) => `<li><span class="mono">${esc(v.ora)}</span> ${esc(v.titolo)} <span class="muted">· ${(v.giorni || []).map((g) => GIORNI_L[g]?.slice(0, 3)).join(" ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvalo</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
   }
   if (piano.tipo === "scheda" && Array.isArray(piano.schede)) {
-    return `<div class="card piatta stack-s" style="border-color:#FF2E43"><b class="small">Schede di allenamento · ${piano.schede.length}</b><ul class="lista xs">${piano.schede.map((s) => `<li><b>${esc(s.nome)}</b> ${s.giorno != null ? "· " + GIORNI_L[s.giorno] : ""}<br><span class="muted">${(s.esercizi || []).map((e) => `${esc(S.mappaEs.get(e.id)?.n || e.id)} ${e.serie}×${esc(e.ripetizioni)}`).join(" · ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvale</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
+    return `<div class="card piatta mirino stack-s"><b class="small">Schede di allenamento · ${piano.schede.length}</b><ul class="lista xs">${piano.schede.map((s) => `<li><b>${esc(s.nome)}</b> ${s.giorno != null ? "· " + GIORNI_L[s.giorno] : ""}<br><span class="muted">${(s.esercizi || []).map((e) => `${esc(S.mappaEs.get(e.id)?.n || e.id)} ${e.serie}×${esc(e.ripetizioni)}`).join(" · ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvale</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
   }
   return "";
 }

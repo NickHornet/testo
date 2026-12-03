@@ -1,8 +1,8 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH, lunediDi, isoData, GIORNI, GIORNI_L, ORDINE_GIORNI } from "./ui.js";
 
-const TIPI = { pasto: "PASTO", integratore: "INTEGRATORE", allenamento: "ALLENAMENTO", recupero: "RECUPERO", altro: "ALTRO" };
-const COLORI = { pasto: "#FFB35C", integratore: "#B8FF3D", allenamento: "#FF2E43", recupero: "#9B8CFF", altro: "#FF9AA2" };
+const TIPI = { pasto: "Pasto", integratore: "Integratore", allenamento: "Allenamento", recupero: "Recupero", altro: "Altro" };
+const COLORI = { pasto: "#a4a9b3", integratore: "#4cc38a", allenamento: "#ff3b4e", recupero: "#8fa3c8", altro: "#80868f" };
 
 export async function render(el, param) {
   const ch = oraCH();
@@ -10,21 +10,33 @@ export async function render(el, param) {
   const scelto = param != null && param !== "" ? +param : ch.giorno;
   const dataScelta = new Date(lun); dataScelta.setDate(lun.getDate() + ((scelto + 6) % 7));
   const iso = isoData(dataScelta);
-  el.innerHTML = `<main class="stack"><p class="muted">Caricamento…</p></main>`;
+  if (!el.querySelector(".cal")) el.innerHTML = `<main class="stack"><div class="scheletro" style="height:70px"></div><div class="scheletro" style="height:420px"></div></main>`;
   const [voci, fatti] = await Promise.all([prova(() => db.voci()), prova(() => db.fatti(isoData(lun), isoData(new Date(lun.getTime() + 6 * 864e5))))]);
   const delGiorno = (voci || []).filter((v) => v.giorni?.includes(scelto)).sort((a, b) => (a.ora < b.ora ? -1 : 1));
   const fattiSet = new Set((fatti || []).filter((f) => f.data === iso).map((f) => f.voce_id));
-  const futuro = iso > ch.iso;
-  el.innerHTML = `<main class="stack">
-  <header class="head"><div><span class="etichetta">${GIORNI_L[scelto]} ${dataScelta.getDate()}.${dataScelta.getMonth() + 1}</span><h1>Calendario</h1></div><button class="btn primario piccolo" id="nuova">${icona("piu", 16)} Aggiungi</button></header>
-  <div class="giorni" role="group" aria-label="Giorno">${ORDINE_GIORNI.map((g) => { const d = new Date(lun); d.setDate(lun.getDate() + ((g + 6) % 7)); return `<button aria-pressed="${g === scelto}" data-g="${g}"><span>${GIORNI[g]}</span><b>${d.getDate()}</b></button>`; }).join("")}</div>
-  ${delGiorno.length ? `<p class="small muted">${delGiorno.filter((v) => fattiSet.has(v.id)).length}/${delGiorno.length} fatte · tocca una voce per modificarla</p><ul class="timeline">${delGiorno.map((v) => `<li><span class="ora" style="color:${fattiSet.has(v.id) ? "#C29FA3" : "inherit"}">${esc(v.ora)}</span>
-    <button class="voce ${v.tipo}" data-voce="${v.id}"><div class="row between"><b>${esc(v.titolo)}</b><span class="tipo" style="color:${COLORI[v.tipo] || "#FF9AA2"}">${TIPI[v.tipo] || ""}</span></div>${v.dettaglio ? `<span class="xs muted">${esc(v.dettaglio)}</span><br>` : ""}<span class="xs muted mono">${v.promemoria ? `${icona("campana", 12)} ${v.anticipo_min ? v.anticipo_min + " min prima" : "all'orario"}` : "senza promemoria"}</span>${v.tipo === "allenamento" ? `<br><a class="btn primario piccolo" href="#allenamento" style="margin-top:6px">Apri allenamento</a>` : ""}</button>
-    <button class="spunta" aria-pressed="${fattiSet.has(v.id)}" aria-label="Segna come fatto" data-fatto="${v.id}" ${futuro ? "disabled" : ""}>${icona("spunta", 18)}</button></li>`).join("")}</ul>`
+  const futuro = iso > ch.iso, oggi = iso === ch.iso;
+  const nFatte = delGiorno.filter((v) => fattiSet.has(v.id)).length;
+  const minuti = (o) => { const [h, m] = o.split(":").map(Number); return h * 60 + m; };
+  // quanto è completo ogni giorno della settimana (per i puntini sotto i giorni)
+  const quota = (g) => { const d = new Date(lun); d.setDate(lun.getDate() + ((g + 6) % 7)); const di = isoData(d); const vv = (voci || []).filter((v) => v.giorni?.includes(g)); if (!vv.length || di > ch.iso) return null; const f = new Set((fatti || []).filter((x) => x.data === di).map((x) => x.voce_id)); return vv.filter((v) => f.has(v.id)).length / vv.length; };
+  let adessoMesso = !oggi;
+  const righe = delGiorno.map((v) => {
+    let pre = "";
+    if (!adessoMesso && minuti(v.ora) > ch.minuti) { adessoMesso = true; pre = `<li class="adesso"><span class="mono">${String(Math.floor(ch.minuti / 60)).padStart(2, "0")}:${String(ch.minuti % 60).padStart(2, "0")}</span><i></i><b>Adesso</b></li>`; }
+    const f = fattiSet.has(v.id);
+    return pre + `<li class="tl ${f ? "fatta" : ""} t-${v.tipo}"><span class="tl-ora mono">${esc(v.ora)}</span><i class="tl-nodo"></i>
+      <button class="tl-voce" data-voce="${v.id}"><span class="tl-tipo">${TIPI[v.tipo] || ""}${v.promemoria ? ` · ${icona("campana", 11)} ${v.anticipo_min ? v.anticipo_min + "'" : ""}` : ""}</span><b>${esc(v.titolo)}</b>${v.dettaglio ? `<span class="tl-det">${esc(v.dettaglio)}</span>` : ""}${v.tipo === "allenamento" ? `<a class="tl-link" href="#allenamento">Apri allenamento ›</a>` : ""}</button>
+      <button class="spunta" aria-pressed="${f}" aria-label="Segna come fatto" data-fatto="${v.id}" ${futuro ? "disabled" : ""}>${icona("spunta", 18)}</button></li>`;
+  }).join("") + (!adessoMesso ? `<li class="adesso"><span class="mono">${String(Math.floor(ch.minuti / 60)).padStart(2, "0")}:${String(ch.minuti % 60).padStart(2, "0")}</span><i></i><b>Adesso</b></li>` : "");
+  el.innerHTML = `<main class="stack cal">
+  <header class="head"><div class="stack-s" style="gap:4px"><h1>Calendario</h1><span class="etichetta">${GIORNI_L[scelto]} ${dataScelta.getDate()} ${dataScelta.toLocaleDateString("it-CH", { month: "long" })}${oggi ? " · oggi" : ""}</span></div><button class="btn primario piccolo" id="nuova">${icona("piu", 16)} Aggiungi</button></header>
+  <div class="giorni" role="group" aria-label="Giorno">${ORDINE_GIORNI.map((g) => { const d = new Date(lun); d.setDate(lun.getDate() + ((g + 6) % 7)); const q = quota(g); return `<button aria-pressed="${g === scelto}" data-g="${g}" class="${g === ch.giorno ? "oggi" : ""}"><span>${GIORNI[g]}</span><b>${d.getDate()}</b><i class="quota" style="--q:${q == null ? 0 : q * 100}%" ${q == null ? "hidden" : ""}></i></button>`; }).join("")}</div>
+  ${delGiorno.length ? `<div class="cal-stato"><div class="row between"><span class="small"><b class="mono">${nFatte}</b><span class="muted">/${delGiorno.length} fatte</span></span><span class="xs muted">Tocca una voce per modificarla</span></div><div class="barra ok"><span style="width:${(nFatte / delGiorno.length) * 100}%"></span></div></div>
+  <ul class="tl-lista">${righe}</ul>`
     : `<div class="card stack-s"><p class="small">Nessuna voce per ${GIORNI_L[scelto].toLowerCase()}.</p><button class="btn pieno" id="tipo">Crea la mia giornata tipo</button><a class="btn pieno" href="#assistente">Chiedi un piano all'assistente</a></div>`}
-  <button class="btn pieno" id="ics">Metti tutto nel calendario del telefono</button></main>`;
+  <button class="btn pieno" id="ics">${icona("calendario", 16)} Metti tutto nel calendario del telefono</button></main>`;
   $$("[data-g]", el).forEach((b) => (b.onclick = () => (location.hash = "#calendario/" + b.dataset.g)));
-  $$("[data-fatto]", el).forEach((b) => (b.onclick = async () => { const on = b.getAttribute("aria-pressed") !== "true"; await prova(() => db.segnaFatto(b.dataset.fatto, iso, on)); render(el, scelto); }));
+  $$("[data-fatto]", el).forEach((b) => (b.onclick = async () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); b.closest(".tl")?.classList.toggle("fatta", on); navigator.vibrate?.(10); await prova(() => db.segnaFatto(b.dataset.fatto, iso, on)); render(el, scelto); }));
   $$("[data-voce]", el).forEach((b) => (b.onclick = (e) => { if (e.target.closest("a")) return; modifica((voci || []).find((v) => v.id === b.dataset.voce), () => render(el, scelto)); }));
   $("#nuova").onclick = () => modifica({ giorni: [scelto], ora: "10:00", tipo: "altro", titolo: "", promemoria: true, anticipo_min: 0 }, () => render(el, scelto));
   $("#tipo") && ($("#tipo").onclick = async () => { const { creaGiornataTipo } = await import("./app.js"); await creaGiornataTipo(); render(el, scelto); });
@@ -67,7 +79,7 @@ export async function esportaICS() {
   const pad = (n) => String(n).padStart(2, "0");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
   const testo = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
-  const righe = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TESTO//IT", "CALSCALE:GREGORIAN", "X-WR-CALNAME:T.E.S.T.O.",
+  const righe = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TRAINOVA//IT", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Trainova",
     "BEGIN:VTIMEZONE", "TZID:Europe/Zurich", "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "TZNAME:CEST", "DTSTART:19700329T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
     "BEGIN:STANDARD", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "TZNAME:CET", "DTSTART:19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD", "END:VTIMEZONE"];
   for (const v of voci) {

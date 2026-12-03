@@ -41,6 +41,8 @@ const ICONE = {
   profilo: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   spunta: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   piu: '<path d="M12 5v14M5 12h14"/>',
+  copia: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  cerca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/>',
   campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   indietro: '<path d="M15 5l-7 7 7 7"/>',
   cestino: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
@@ -51,10 +53,12 @@ export function icona(n, size = 22, extra = "") {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" ${attr} aria-hidden="true" ${extra}>${ICONE[n] || ""}</svg>`;
 }
 export function logo(size = 96, sfondo = true) {
-  const back = sfondo ? `<rect x="2" y="2" width="96" height="96" rx="22" fill="#0D0405" stroke="#4A161B" stroke-width="2"/><path d="M14 26V14h12M74 14h12v12M86 74v12H74M26 86H14V74" stroke="#FF2E43" stroke-opacity="0.45" stroke-width="2" fill="none"/>` : "";
-  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="Logo T.E.S.T.O.">${back}<g style="filter:drop-shadow(0 0 4px #FF2E43)" fill="#FF2E43"><rect x="20" y="25" width="7" height="22" rx="2"/><rect x="27" y="29" width="4" height="14" rx="1"/><rect x="73" y="25" width="7" height="22" rx="2"/><rect x="69" y="29" width="4" height="14" rx="1"/><rect x="31" y="32" width="38" height="8" rx="1"/><rect x="45" y="40" width="10" height="38" rx="1"/><circle cx="64" cy="73" r="5"/></g></svg>`;
+  // simbolo "Vetta": la cima da raggiungere, con la stella (nova) sopra
+  const back = sfondo ? `<rect x="1" y="1" width="62" height="62" rx="15" fill="#1d0a0d" stroke="rgba(255,59,78,.45)" stroke-width="1"/>` : "";
+  const g = sfondo ? `<g transform="translate(13 12) scale(.6)">` : `<g>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" role="img" aria-label="Logo Trainova">${back}${g}<path d="M6 56L28 22l8 12 6-8 16 30z" fill="none" stroke="#f2eeee" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z" fill="#ff3b4e"/></g></svg>`;
 }
-export const wordmark = () => `<span class="wordmark">T<i>.</i>E<i>.</i>S<i>.</i>T<i>.</i>O<i>.</i></span>`;
+export const wordmark = () => `<span class="wordmark">TRAI<i>NOVA</i></span>`;
 export const GIORNI = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
 export const GIORNI_L = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
 export const ORDINE_GIORNI = [1, 2, 3, 4, 5, 6, 0];
@@ -70,5 +74,5 @@ export const isoData = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 export const IMG = (p) => `https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/${p}`;
 export const IMG2 = (p) => `https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/${p}`;
 export function imgEs(p, cls = "miniatura", alt = "") {
-  return `<img class="${cls}" src="${IMG(p)}" alt="${esc(alt)}" loading="lazy" onerror="if(!this.dataset.r){this.dataset.r=1;this.src='${IMG2(p)}'}">`;
+  return `<img class="${cls}" src="${IMG(p)}" alt="${esc(alt)}" loading="lazy" decoding="async" onerror="if(!this.dataset.r){this.dataset.r=1;this.src='${IMG2(p)}'}">`;
 }

@@ -54,6 +54,9 @@ function vai() {
   const [rotta, param] = (location.hash.slice(1) || "").split("/");
   window.scrollTo(0, 0);
   chiudiModale();
+  // animazione di entrata solo quando si cambia schermata, non a ogni aggiornamento
+  app.classList.remove("entrando"); void app.offsetWidth; app.classList.add("entrando");
+  clearTimeout(vai.t); vai.t = setTimeout(() => app.classList.remove("entrando"), 700);
   const libere = { benvenuto, registrati, accedi, "nuova-password": nuovaPassword, documento: (el) => documenti.mostra(el, param) };
   if (!S.utente) {
     mostraTab(false);
@@ -83,8 +86,8 @@ export function ridisegna() { vai(); }
 // ---------------- benvenuto e account ----------------
 function benvenuto(el) {
   el.innerHTML = `<main class="stack" style="min-height:85dvh;justify-content:space-between;padding-top:30px">
-  <span class="etichetta" style="text-align:center">VERSIONE DI PROVA ${db.ONLINE ? "" : "· MODALITÀ LOCALE"}</span>
-  <div class="logo-wrap">${logo(130)}${wordmark()}<span class="mono xs red" style="letter-spacing:.14em">TRAINING · EVOLUTION · STRENGTH<br>TRANSFORMATION · OPTIMIZATION</span>
+  <span class="etichetta" style="text-align:center">Versione di prova${db.ONLINE ? "" : " · modalità locale"}</span>
+  <div class="logo-wrap">${logo(130)}${wordmark()}<span class="mono xs muted">Allenati · Mangia · Evolvi</span>
   <p style="font-size:17px;font-weight:600;margin-top:10px">Il tuo coach basato sulla scienza</p>
   <p class="muted small">Allenamenti, pasti, promemoria e un assistente IA che risponde con oltre trent'anni di studi.</p></div>
   <div class="stack-s"><a class="btn primario pieno" href="#registrati">Crea il tuo account</a><a class="btn pieno" href="#accedi">Ho già un account</a>
@@ -104,7 +107,7 @@ function registrati(el) {
       <label class="check"><input type="checkbox" name="eta"> <span>Ho almeno 16 anni.</span></label>
       <label class="check"><input type="checkbox" name="termini"> <span>Accetto le <a href="#documento/condizioni" target="_blank">Condizioni d'uso</a> e ho letto l'<a href="#documento/privacy" target="_blank">Informativa sulla privacy</a>.</span></label>
       <h3 style="margin-top:8px">Facoltativi (consigliati)</h3>
-      <label class="check"><input type="checkbox" name="salute"> <span><b>Dati sulla salute e piani personalizzati.</b> Acconsento in modo esplicito che T.E.S.T.O. tratti i miei dati sulla salute (peso, misure, limitazioni) per calcolare fabbisogni e creare piani adatti a me. Posso revocarlo quando voglio.</span></label>
+      <label class="check"><input type="checkbox" name="salute"> <span><b>Dati sulla salute e piani personalizzati.</b> Acconsento in modo esplicito che Trainova tratti i miei dati sulla salute (peso, misure, limitazioni) per calcolare fabbisogni e creare piani adatti a me. Posso revocarlo quando voglio.</span></label>
       <label class="check"><input type="checkbox" name="ia"> <span><b>Assistente IA.</b> Acconsento che le mie domande e i dati del profilo necessari, senza email, siano elaborati da un modello di intelligenza artificiale (Groq, USA) per rispondere e creare piani. Le risposte sono generate automaticamente e possono contenere errori.</span></label>
       <label class="check"><input type="checkbox" name="email_n"> <span>Voglio ricevere email sulle novità dell'app.</span></label>
     </section>
@@ -166,29 +169,35 @@ function nuovaPassword(el) {
 }
 
 // ---------------- profilo ----------------
+const TEMI = [["neon", "Neon HUD", ["#0a0405", "#2a0f13", "#ff2e43"]], ["laboratorio", "Laboratorio", ["#0a0b0d", "#191b1f", "#ff3b4e"]], ["pista", "Telemetria", ["#030303", "#ffd60a", "#ff2a2a"]], ["aurora", "Aurora", ["#1a0d1c", "#ff4060", "#a066ff"]]];
 export const OBIETTIVI = [["massa", "Massa"], ["definizione", "Definizione"], ["ricomposizione", "Ricomposizione (meno grasso, più muscolo)"], ["mantenimento", "Mantenimento"], ["forza", "Forza"]];
 export const STILI = [["bodybuilding", "Bodybuilding (ipertrofia)"], ["powerlifting", "Powerlifting (squat, panca, stacco)"], ["calisthenics", "Calisthenics (corpo libero)"], ["pesistica", "Pesistica olimpica (strappo, slancio)"], ["fitness", "Fitness generale e salute"], ["ibrido", "Ibrido (pesi + corsa o sport)"]];
-function campiProfilo(p, salute) {
+function campiProfilo(p, salute, compatto = false) {
+  // nel profilo le sezioni si aprono e chiudono; nella registrazione restano aperte
+  const G = (titolo, riassunto, corpo) => compatto ? `<details class="gruppo"><summary><span><b>${titolo}</b><span class="xs muted">${riassunto}</span></span><i>›</i></summary><div class="stack">${corpo}</div></details>` : `<section class="stack"><h3>${titolo}</h3>${corpo}</section>`;
+  const nome = (l, k) => (l.find(([x]) => x === k) || [, ""])[1];
   const sel = (n, opts, v) => `<select name="${n}">${opts.map(([k, l]) => `<option value="${k}" ${String(v) === String(k) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const ora = (n, l, v, aiuto = "") => `<label>${l}<input type="time" name="${n}" value="${esc(v || "")}">${aiuto ? `<span class="aiuto">${aiuto}</span>` : ""}</label>`;
   return `
-  <section class="stack"><h3>Su di te</h3>
+  ${G("Su di te", [p.username, p.sesso, p.anno_nascita ? new Date().getFullYear() - p.anno_nascita + " anni" : "", salute && p.peso_kg ? p.peso_kg + " kg" : ""].filter(Boolean).join(" · ") || "da completare", `
   <label>Username<input name="username" value="${esc(p.username || "")}" placeholder="es. alfredo_lifts" autocomplete="nickname" autocapitalize="none" spellcheck="false" maxlength="20" pattern="[A-Za-z0-9_.]{3,20}"><span class="aiuto">Il tuo nome nell'app: 3-20 caratteri, lettere, numeri, _ e punto. In futuro sarà visibile agli altri nella parte social.</span></label>
   <div class="grid2"><label>Sesso${sel("sesso", [["uomo", "Uomo"], ["donna", "Donna"]], p.sesso || "uomo")}</label>
   <label>Anno di nascita<input name="anno_nascita" inputmode="numeric" value="${esc(p.anno_nascita || "")}" required></label></div>
   ${salute ? `<div class="grid2"><label>Altezza (cm)<input name="altezza_cm" inputmode="decimal" value="${esc(p.altezza_cm || "")}"></label><label>Peso (kg)<input name="peso_kg" inputmode="decimal" value="${esc(p.peso_kg || "")}"></label></div>` : `<p class="small muted">Peso, altezza e limitazioni si inseriscono solo con il consenso ai dati sulla salute (Profilo → Privacy).</p>`}
+  `)}
+  ${G("Obiettivo e allenamento", [nome(OBIETTIVI, p.obiettivo || "massa").split(" (")[0], nome(STILI, p.stile || "bodybuilding").split(" (")[0], `${p.allenamenti_sett ?? 4}×/sett`].join(" · "), `
   <div class="grid2"><label>Obiettivo${sel("obiettivo", OBIETTIVI, p.obiettivo || "massa")}</label>
   <label>Livello${sel("livello", [["principiante", "Principiante"], ["intermedio", "Intermedio"], ["avanzato", "Avanzato"]], p.livello || "intermedio")}</label></div>
   <label>Tipo di allenamento${sel("stile", STILI, p.stile || "bodybuilding")}<span class="aiuto">Serve per schede, consigli e risposte dell'assistente adatti a come ti alleni.</span></label>
   <label>Allenamenti a settimana${sel("allenamenti_sett", [0, 1, 2, 3, 4, 5, 6].map((n) => [n, n]), p.allenamenti_sett ?? 4)}</label>
   ${salute ? `<label>Infortuni o limitazioni (facoltativo)<textarea name="limitazioni" placeholder="Es. dolore alla spalla destra sopra la testa">${esc(p.limitazioni || "")}</textarea></label>` : ""}
-  </section>
-  <section class="stack"><h3>La tua giornata</h3><p class="small muted">Servono per mettere pasti, integratori e allenamenti agli orari giusti per te.</p>
+  `)}
+  ${G("La tua giornata", `sveglia ${p.sveglia || "07:00"} · allenamento ${p.ora_allenamento || "18:00"} · a letto ${p.a_letto || "23:00"}`, `<p class="small muted">Servono per mettere pasti, integratori e allenamenti agli orari giusti per te.</p>
   <div class="grid2">${ora("sveglia", "Sveglia", p.sveglia || "07:00")}${ora("a_letto", "A letto", p.a_letto || "23:00")}</div>
   <div class="grid2">${ora("lavoro_dalle", "Lavoro dalle", p.lavoro_dalle)}${ora("lavoro_alle", "Lavoro alle", p.lavoro_alle)}</div>
   <div class="grid2">${ora("pausa_pranzo", "Pausa pranzo", p.pausa_pranzo || "12:30")}${ora("ora_allenamento", "Ora allenamento", p.ora_allenamento || "18:00")}</div>
-  </section>
-  <section class="stack"><h3>Abitudini</h3>
+  `)}
+  ${G("Alimentazione e abitudini", [p.vegano ? "vegana" : "onnivora", `pesce ${p.pesce_sett ?? 1}/sett`, p.pasti_uguali ? "pasti uguali" : ""].filter(Boolean).join(" · "), `
   <div class="grid2"><label>Pesce a settimana${sel("pesce_sett", [0, 1, 2, 3, 4].map((n) => [n, n === 4 ? "4 o più" : n]), p.pesce_sett ?? 1)}</label>
   <label>Alimentazione${sel("vegano", [["false", "Onnivora / vegetariana"], ["true", "Vegana"]], String(!!p.vegano))}</label></div>
   <label>Caffeina${sel("caffeina_ok", [["true", "La tollero bene"], ["false", "Preferisco evitarla"]], String(p.caffeina_ok !== false))}</label>
@@ -196,7 +205,7 @@ function campiProfilo(p, salute) {
   ${[["pranzo_cena", "Pranzo e cena uguali"], ["colazione_sera", "Colazione e spuntino prima di dormire uguali"], ["ogni_giorno", "Stessi pasti tutti i giorni"]].map(([k, l]) => `<label class="check"><input type="checkbox" name="pu_${k}" ${(p.pasti_uguali || "").split(",").includes(k) ? "checked" : ""}> <span>${l}</span></label>`).join("")}
   <span class="aiuto">L'assistente rispetterà la tua scelta anche se varia di solito è meglio: al massimo ti suggerirà una piccola aggiunta (verdura, frutta).</span></fieldset>
   <label>Cibi preferiti o da evitare (facoltativo)<textarea name="preferenze_cibo" maxlength="300" placeholder="Es. mangio volentieri pollo e riso; non mi piace il pesce">${esc(p.preferenze_cibo || "")}</textarea></label>
-  </section>`;
+  `)}`;
 }
 function leggiProfilo(f) {
   const d = Object.fromEntries(new FormData(f));
@@ -218,7 +227,7 @@ function pulisciSenzaSalute(p) {
 function profiloIniziale(el) {
   let anno = ""; try { anno = JSON.parse(localStorage.getItem("testo_in_sospeso") || "{}").anno || ""; } catch {}
   const salute = !!S.consensi.salute?.accettato;
-  el.innerHTML = `<main class="stack"><span class="etichetta">PASSO 2 DI 2</span><h1>Il tuo profilo</h1><p class="muted small">Puoi cambiare tutto più avanti in Profilo.</p>
+  el.innerHTML = `<main class="stack"><span class="etichetta">Passo 2 di 2</span><h1>Il tuo profilo</h1><p class="muted small">Puoi cambiare tutto più avanti in Profilo.</p>
   <form id="f" class="stack">${campiProfilo({ anno_nascita: anno }, salute)}<p id="errore" class="small warn" role="alert"></p><button class="btn primario pieno">Salva e inizia</button></form></main>`;
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
@@ -244,16 +253,23 @@ function profilo(el) {
   const p = S.profilo || {};
   const f = fabbisogno(p);
   const salute = !!S.consensi.salute?.accettato;
-  el.innerHTML = `<main class="stack">
-  <header class="head"><h1>Profilo</h1><span class="xs muted">${esc(S.utente?.email || "")}</span></header>
-  ${f ? `<section class="card stack-s"><h3>Il tuo fabbisogno stimato</h3><div class="grid3">
-    <div><span class="xs muted">Calorie</span><br><b class="mono">${f.kcal}</b></div><div><span class="xs muted">Proteine</span><br><b class="mono">${f.p} g</b></div><div><span class="xs muted">Mantenimento</span><br><b class="mono">${f.mantenimento}</b></div></div>
-    <p class="xs muted">Mifflin-St Jeor × attività (${f.att.toFixed(2)}), obiettivo ${esc(p.obiettivo)}. Proteine ${f.gkg} g/kg. È una stima: si corregge con il peso reale dopo 2 settimane.</p></section>` : ""}
+  const nomeObi = (OBIETTIVI.find(([k]) => k === (p.obiettivo || "massa")) || [, ""])[1].split(" (")[0];
+  const nomeStile = (STILI.find(([k]) => k === (p.stile || "bodybuilding")) || [, ""])[1].split(" (")[0];
+  el.innerHTML = `<main class="stack profilo">
+  <header class="head"><h1>Profilo</h1></header>
+  <section class="hero profilo-testa"><div class="row" style="gap:14px"><span class="avatar">${esc((p.username || S.utente?.email || "?")[0].toUpperCase())}</span><div style="min-width:0"><b class="profilo-nome">${esc(p.username || "Senza username")}</b><span class="xs muted" style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(S.utente?.email || "")}</span></div></div>
+    <div class="row wrap" style="gap:6px"><span class="tag">${esc(nomeObi)}</span><span class="tag">${esc(nomeStile)}</span><span class="tag">${esc(p.livello || "intermedio")}</span><span class="tag">${p.allenamenti_sett ?? 4}×/sett</span></div>
+    ${f ? `<div class="hero-dati"><div><b>${f.kcal}</b><span>kcal obiettivo</span></div><div><b>${f.p}g</b><span>proteine</span></div><div><b>${f.mantenimento}</b><span>mantenimento</span></div></div>
+    <p class="xs muted">Mifflin-St Jeor × attività ${f.att.toFixed(2)}, proteine ${f.gkg} g/kg. È una stima: si corregge con il peso reale dopo 2 settimane.</p>` : `<p class="small muted">Inserisci altezza e peso per calcolare calorie e proteine.</p>`}</section>
   <div class="grid2"><a class="btn" href="#promemoria">${icona("campana", 18)} Promemoria</a><a class="btn" href="#privacy">Privacy e dati</a></div>
-  <form id="f" class="stack">${campiProfilo(p, salute)}<button class="btn primario pieno">Salva profilo</button></form>
+  <section class="stack-s"><h3>Aspetto</h3><div class="temi">${TEMI.map(([k, n, c]) => `<button type="button" data-tema="${k}" aria-pressed="${(document.documentElement.dataset.tema || "neon") === k}"><i>${c.map((x) => `<span style="background:${x}"></span>`).join("")}</i><b>${n}</b></button>`).join("")}</div><span class="aiuto">Vale solo su questo telefono.</span></section>
+  <section class="stack-s"><h3>I tuoi dati</h3>
+  <form id="f" class="stack-s">${campiProfilo(p, salute, true)}<div class="barra-salva"><button class="btn primario pieno grande">Salva profilo</button></div></form></section>
   <section class="stack-s"><button class="btn pieno" id="giornata">Ricrea la mia giornata tipo nel calendario</button>
   <button class="btn pieno" id="esci">Esci</button>
-  <p class="xs muted" style="text-align:center"><a href="#documento/privacy">Privacy</a> · <a href="#documento/condizioni">Condizioni</a> · <a href="#documento/impressum">Impressum</a> · <a href="#documento/crediti">Crediti</a><br>T.E.S.T.O. versione di prova ${esc(CFG.versione || "")}</p></section></main>`;
+  <p class="xs muted" style="text-align:center"><a href="#documento/privacy">Privacy</a> · <a href="#documento/condizioni">Condizioni</a> · <a href="#documento/impressum">Impressum</a> · <a href="#documento/crediti">Crediti</a><br>Trainova versione di prova ${esc(CFG.versione || "")}</p></section></main>`;
+  $$("[data-tema]", el).forEach((b) => (b.onclick = () => { document.documentElement.dataset.tema = b.dataset.tema; try { localStorage.setItem("testo_tema", b.dataset.tema); } catch {} $$("[data-tema]", el).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
+  $("#f").addEventListener("invalid", (e) => e.target.closest("details")?.setAttribute("open", ""), true);
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
     const np = pulisciSenzaSalute(leggiProfilo(e.target));
@@ -332,8 +348,8 @@ export async function attivaNotifiche() {
 }
 function istruzioniIOS() {
   apriModale(`<div class="stack"><h2>Prima aggiungi l'app alla schermata Home</h2>
-  <p class="small muted">Su iPhone le notifiche funzionano solo se T.E.S.T.O. è installata come app (iOS 16.4 o più recente).</p>
-  <ol class="small" style="padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px"><li>In Safari tocca il pulsante <b>Condividi</b> (il quadrato con la freccia).</li><li>Scegli <b>Aggiungi alla schermata Home</b> e poi <b>Aggiungi</b>.</li><li>Apri T.E.S.T.O. dall'icona sulla schermata Home e accedi.</li><li>Vai in Profilo → Promemoria e tocca <b>Attiva i promemoria</b>.</li></ol>
+  <p class="small muted">Su iPhone le notifiche funzionano solo se Trainova è installata come app (iOS 16.4 o più recente).</p>
+  <ol class="small" style="padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px"><li>In Safari tocca il pulsante <b>Condividi</b> (il quadrato con la freccia).</li><li>Scegli <b>Aggiungi alla schermata Home</b> e poi <b>Aggiungi</b>.</li><li>Apri Trainova dall'icona sulla schermata Home e accedi.</li><li>Vai in Profilo → Promemoria e tocca <b>Attiva i promemoria</b>.</li></ol>
   <button class="btn primario pieno" data-chiudi>Ho capito</button></div>`);
 }
 async function promemoria(el) {
@@ -393,11 +409,10 @@ async function oggi(el) {
   const { alimenti, somma } = await import("./nutrizione.js");
   let tot = { kcal: 0, p: 0, cho: 0, gr: 0 };
   if ((righeDiario || []).length) { try { const A = await alimenti(); tot = somma(righeDiario, A.mappa); } catch {} }
-  const anello = (val, max, r, col, sp = 9) => { const C = 2 * Math.PI * r; const q = max ? Math.min(1, val / max) : 0; return `<circle cx="70" cy="70" r="${r}" stroke="rgba(255,255,255,.07)" stroke-width="${sp}" fill="none"/><circle cx="70" cy="70" r="${r}" stroke="${col}" stroke-width="${sp}" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - q)}" transform="rotate(-90 70 70)" style="filter:drop-shadow(0 0 5px ${col});transition:stroke-dashoffset 1s"/>`; };
+  const anello = (val, max, r, col, sp = 9) => { const C = 2 * Math.PI * r; const q = max ? Math.min(1, val / max) : 0; return `<circle cx="70" cy="70" r="${r}" stroke="rgba(255,255,255,.07)" stroke-width="${sp}" fill="none"/><circle cx="70" cy="70" r="${r}" stroke="${col}" stroke-width="${sp}" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - q)}" transform="rotate(-90 70 70)" style="transition:stroke-dashoffset .8s cubic-bezier(.22,1,.36,1)"/>`; };
   const macro = f ? { cho: Math.round((f.kcal - f.p * 4 - f.kcal * 0.25) / 4), gr: Math.round((f.kcal * 0.25) / 9) } : null;
   // ---- testi
   const ora = ch.minuti / 60;
-  const saluto = ora < 5 ? "Notte fonda" : ora < 12 ? "Buongiorno" : ora < 18 ? "Buon pomeriggio" : "Buonasera";
   const OBI = { massa: "Massa muscolare", forza: "Forza", definizione: "Definizione", ricomposizione: "Ricomposizione", mantenimento: "Mantenimento", salute: "Salute" };
   const CONSIGLI = [
     ["Vicino al cedimento", "Per crescere conta arrivare vicino al cedimento con buona tecnica, non sentire il muscolo bruciare.", "Tecnica ed esercizi"],
@@ -418,36 +433,36 @@ async function oggi(el) {
   const muscoliScheda = (sc) => [...new Set(sc.esercizi.flatMap((e) => S.mappaEs.get(e.id)?.p || []))].map((m) => NOMI[m]).slice(0, 5);
 
   let hero;
-  if (inCorso) hero = `<a class="hero" href="#sessione"><span class="etichetta">IN CORSO</span><h2 class="hero-tit">${esc(inCorso.nome)}</h2><p class="small muted">${inCorso.esercizi.length} esercizi · iniziato alle ${new Date(inCorso.inizio).toLocaleTimeString("it-CH", { hour: "2-digit", minute: "2-digit" })}</p><span class="btn primario pieno">Riprendi l'allenamento</span></a>`;
-  else if (schedaOggi && !fattoOggi) hero = `<section class="hero"><span class="etichetta">ALLENAMENTO DI OGGI</span><h2 class="hero-tit">${esc(schedaOggi.nome)}</h2>
+  if (inCorso) hero = `<a class="hero" href="#sessione"><span class="etichetta">In corso</span><h2 class="hero-tit">${esc(inCorso.nome)}</h2><p class="small muted">${inCorso.esercizi.length} esercizi · iniziato alle ${new Date(inCorso.inizio).toLocaleTimeString("it-CH", { hour: "2-digit", minute: "2-digit" })}</p><span class="btn primario pieno">Riprendi l'allenamento</span></a>`;
+  else if (schedaOggi && !fattoOggi) hero = `<section class="hero"><span class="etichetta">Allenamento di oggi</span><h2 class="hero-tit">${esc(schedaOggi.nome)}</h2>
     <div class="row wrap" style="gap:6px">${muscoliScheda(schedaOggi).map((m) => `<span class="tag">${m}</span>`).join("")}</div>
     <div class="hero-dati"><div><b class="mono">${schedaOggi.esercizi.length}</b><span>esercizi</span></div><div><b class="mono">${schedaOggi.esercizi.reduce((t, e) => t + (+e.serie || 3), 0)}</b><span>serie</span></div><div><b class="mono">~${durata(schedaOggi)}'</b><span>durata</span></div></div>
     <button class="btn primario pieno grande" id="vai">${icona("allenamento", 18)} Inizia ora</button></section>`;
-  else if (fattoOggi) hero = `<section class="hero ok"><span class="etichetta" style="color:var(--ok)">FATTO</span><h2 class="hero-tit">Allenamento completato</h2><p class="small muted">Ora conta il recupero: proteine nei pasti, acqua e sonno. ${prossimaScheda ? `Prossima: <b>${esc(prossimaScheda.nome)}</b> ${GIORNI_L[prossimaScheda.giorno].toLowerCase()}.` : ""}</p><a class="btn pieno" href="#dieta">Controlla i pasti</a></section>`;
-  else if ((schede || []).length) hero = `<section class="hero riposo"><span class="etichetta">GIORNO DI RIPOSO</span><h2 class="hero-tit">Si cresce anche oggi</h2><p class="small muted">Il muscolo si costruisce tra una seduta e l'altra. ${prossimaScheda ? `Prossima: <b>${esc(prossimaScheda.nome)}</b> ${GIORNI_L[prossimaScheda.giorno].toLowerCase()}.` : ""}</p><div class="grid2"><button class="btn pieno" id="libero">Allenati lo stesso</button><a class="btn pieno" href="#assistente">Chiedi al coach</a></div></section>`;
-  else hero = `<section class="hero"><span class="etichetta">PRIMO PASSO</span><h2 class="hero-tit">Costruiamo il tuo piano</h2><p class="small muted">Schede basate sugli studi, adattate ai tuoi ${obiettivoSett} allenamenti a settimana. Oppure fattele preparare dall'assistente.</p><div class="grid2"><a class="btn primario pieno" href="#allenamento">Crea le schede</a><a class="btn pieno" href="#assistente">Chiedi al coach</a></div></section>`;
+  else if (fattoOggi) hero = `<section class="hero ok"><span class="etichetta" style="color:var(--ok)">Fatto</span><h2 class="hero-tit">Allenamento completato</h2><p class="small muted">Ora conta il recupero: proteine nei pasti, acqua e sonno. ${prossimaScheda ? `Prossima: <b>${esc(prossimaScheda.nome)}</b> ${GIORNI_L[prossimaScheda.giorno].toLowerCase()}.` : ""}</p><a class="btn pieno" href="#dieta">Controlla i pasti</a></section>`;
+  else if ((schede || []).length) hero = `<section class="hero riposo"><span class="etichetta">Giorno di riposo</span><h2 class="hero-tit">Si cresce anche oggi</h2><p class="small muted">Il muscolo si costruisce tra una seduta e l'altra. ${prossimaScheda ? `Prossima: <b>${esc(prossimaScheda.nome)}</b> ${GIORNI_L[prossimaScheda.giorno].toLowerCase()}.` : ""}</p><div class="grid2"><button class="btn pieno" id="libero">Allenati lo stesso</button><a class="btn pieno" href="#assistente">Chiedi al coach</a></div></section>`;
+  else hero = `<section class="hero"><span class="etichetta">Primo passo</span><h2 class="hero-tit">Costruiamo il tuo piano</h2><p class="small muted">Schede basate sugli studi, adattate ai tuoi ${obiettivoSett} allenamenti a settimana. Oppure fattele preparare dall'assistente.</p><div class="grid2"><a class="btn primario pieno" href="#allenamento">Crea le schede</a><a class="btn pieno" href="#assistente">Chiedi al coach</a></div></section>`;
 
   el.innerHTML = `<main class="stack home">
-  <header class="head"><div><span class="etichetta">${GIORNI_L[ch.giorno]} ${ch.data.getDate()}.${ch.data.getMonth() + 1} · ${OBI[p.obiettivo] || "T.E.S.T.O."}</span><h1>${saluto}${p.username ? `, <span class="red">${esc(p.username)}</span>` : ""}</h1></div>${logo(42)}</header>
+  <header class="head"><div class="stack-s" style="gap:4px"><h1>Oggi</h1><span class="etichetta">${GIORNI_L[ch.giorno]} ${ch.data.getDate()} ${ch.data.toLocaleDateString("it-CH", { month: "long" })}${p.username ? ` · ${esc(p.username)}` : ""} · ${OBI[p.obiettivo] || "Trainova"}</span></div>${logo(40)}</header>
   ${hero}
   <section class="card settimana"><div class="row between"><h3>La tua settimana</h3><span class="xs muted"><b class="mono" style="color:var(--ink)">${sessSett}</b> / ${obiettivoSett} allenamenti</span></div>
     <div class="giorni-sett">${giorniSett.map((d) => `<div class="gs ${d.fatto ? "fatto" : ""} ${d.oggi ? "oggi" : ""} ${d.previsto && !d.fatto ? "previsto" : ""}"><span>${GIORNI[d.g]}</span><i>${d.fatto ? icona("spunta", 14) : ""}</i></div>`).join("")}</div>
     <div class="kpi"><div><b class="mono">${streak}</b><span>${streak === 1 ? "settimana" : "settimane"} di fila</span></div><div><b class="mono">${daLun.length}</b><span>serie</span></div><div><b class="mono">${volume >= 1000 ? (volume / 1000).toFixed(1) + "t" : Math.round(volume) + "kg"}</b><span>volume</span></div></div></section>
-  ${!st.attivo && db.ONLINE ? `<button class="card row avviso-notif" id="notif">${icona("campana", 22, 'style="color:#FF2E43"')}<span class="small"><b>Attiva i promemoria</b><br><span class="muted">Ti avviso per pasti, integratori e allenamenti.</span></span><span class="red">›</span></button>` : ""}
-  <a class="card nutri" href="#dieta"><div class="anelli"><svg width="140" height="140" viewBox="0 0 140 140">${anello(tot.kcal, f?.kcal, 62, "#FF2E43", 10)}${anello(tot.p, f?.p, 48, "#FF9AA2", 9)}${anello(tot.cho, macro?.cho, 35, "#FFB35C", 8)}</svg><div class="centro"><b class="mono">${Math.round(tot.kcal)}</b><span>kcal</span></div></div>
+  ${!st.attivo && db.ONLINE ? `<button class="card row avviso-notif" id="notif">${icona("campana", 20, 'style="color:var(--sec)"')}<span class="small"><b>Attiva i promemoria</b><br><span class="muted">Ti avviso per pasti, integratori e allenamenti.</span></span><span class="red">›</span></button>` : ""}
+  <a class="card nutri" href="#dieta"><div class="anelli"><svg width="140" height="140" viewBox="0 0 140 140">${anello(tot.kcal, f?.kcal, 62, "#ff3b4e", 10)}${anello(tot.p, f?.p, 48, "#eceef2", 9)}${anello(tot.cho, macro?.cho, 35, "#80868f", 8)}</svg><div class="centro"><b class="mono">${Math.round(tot.kcal)}</b><span>kcal</span></div></div>
     <div class="stack-s" style="flex:1"><h3>Nutrizione di oggi</h3>
-    <div class="leg"><i style="background:#FF2E43"></i>Calorie <b class="mono">${Math.round(tot.kcal)}${f ? `<span class="muted">/${f.kcal}</span>` : ""}</b></div>
-    <div class="leg"><i style="background:#FF9AA2"></i>Proteine <b class="mono">${Math.round(tot.p)}${f ? `<span class="muted">/${f.p}g</span>` : "g"}</b></div>
-    <div class="leg"><i style="background:#FFB35C"></i>Carboidrati <b class="mono">${Math.round(tot.cho || 0)}${macro ? `<span class="muted">/${macro.cho}g</span>` : "g"}</b></div>
+    <div class="leg"><i style="background:#ff3b4e"></i>Calorie <b class="mono">${Math.round(tot.kcal)}${f ? `<span class="muted">/${f.kcal}</span>` : ""}</b></div>
+    <div class="leg"><i style="background:#eceef2"></i>Proteine <b class="mono">${Math.round(tot.p)}${f ? `<span class="muted">/${f.p}g</span>` : "g"}</b></div>
+    <div class="leg"><i style="background:#80868f"></i>Carboidrati <b class="mono">${Math.round(tot.cho || 0)}${macro ? `<span class="muted">/${macro.cho}g</span>` : "g"}</b></div>
     <span class="xs red">${(righeDiario || []).length ? `Rimangono ${f ? Math.max(0, f.p - Math.round(tot.p)) + " g di proteine" : ""} ›` : "Registra il primo pasto ›"}</span></div></a>
   <section class="card stack-s"><div class="row between"><h3>Agenda di oggi</h3><a class="xs" href="#calendario">${fatteN}/${delGiorno.length} fatte ›</a></div>
   ${delGiorno.length ? `<div class="barra"><span style="width:${(fatteN / delGiorno.length) * 100}%"></span></div>` : ""}
-  ${prossime.length ? `<ul class="timeline">${prossime.map((v) => `<li><span class="ora">${esc(v.ora)}</span><div class="voce ${v.tipo}"><b>${esc(v.titolo)}</b>${v.dettaglio ? `<br><span class="xs muted">${esc(v.dettaglio)}</span>` : ""}</div><button class="spunta" aria-pressed="false" aria-label="Segna come fatto" data-id="${v.id}">${icona("spunta", 18)}</button></li>`).join("")}</ul>` : `<p class="small muted">${delGiorno.length ? "Hai fatto tutto per oggi. Ottimo lavoro." : "Il calendario è vuoto."}</p>${delGiorno.length ? "" : `<button class="btn pieno" id="tipo">Crea la giornata tipo</button>`}`}</section>
+  ${prossime.length ? `<ul class="tl-lista compatta">${prossime.slice(0, 3).map((v) => `<li class="tl t-${v.tipo}"><span class="tl-ora mono">${esc(v.ora)}</span><i class="tl-nodo"></i><a class="tl-voce" href="#calendario"><b>${esc(v.titolo)}</b>${v.dettaglio ? `<span class="tl-det">${esc(v.dettaglio)}</span>` : ""}</a><button class="spunta" aria-pressed="false" aria-label="Segna come fatto" data-id="${v.id}">${icona("spunta", 18)}</button></li>`).join("")}</ul>` : `<p class="small muted">${delGiorno.length ? "Hai fatto tutto per oggi. Ottimo lavoro." : "Il calendario è vuoto."}</p>${delGiorno.length ? "" : `<button class="btn pieno" id="tipo">Crea la giornata tipo</button>`}`}</section>
   <section class="card stack-s"><div class="row between"><h3>Muscoli allenati</h3><span class="xs muted" id="musinfo">Tocca un muscolo</span></div>
   <div class="corpo-home">${corpo(liv, conteggio)}</div>
   ${top.length ? `<div class="row wrap" style="gap:6px">${top.slice(0, 8).map(([m, n]) => `<span class="chip" style="min-height:28px">${NOMI[m]} <b class="mono">${Math.round(n)}</b></span>`).join("")}</div>` : ""}
   ${deboli.length && top.length ? `<p class="xs muted">Sotto le 5 serie: ${deboli.map((m) => NOMI[m]).join(", ")}.</p>` : `<p class="xs muted" style="text-align:center">Serie della settimana (si azzera ogni lunedì). Obiettivo: almeno 10 per muscolo.</p>`}</section>
-  <section class="consiglio"><span class="etichetta">CONSIGLIO DEL GIORNO</span><h2>${esc(cTit)}</h2><p class="small">${esc(cTesto)}</p><div class="row between"><span class="xs muted">Dall'archivio · ${esc(cFonte)}</span><a class="xs" href="#assistente" id="chiedi">Approfondisci ›</a></div></section>
+  <section class="consiglio"><span class="etichetta">Consiglio del giorno</span><h2>${esc(cTit)}</h2><p class="small">${esc(cTesto)}</p><div class="row between"><span class="xs muted">Dall'archivio · ${esc(cFonte)}</span><a class="xs" href="#assistente" id="chiedi">Approfondisci ›</a></div></section>
   </main>`;
   $("#vai") && ($("#vai").onclick = () => allenamento.inizia(schedaOggi));
   $("#libero") && ($("#libero").onclick = () => allenamento.inizia({ id: null, nome: "Allenamento libero", esercizi: [] }));

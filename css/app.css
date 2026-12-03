@@ -517,3 +517,7 @@ html[data-tema=aurora] .gruppo,html[data-tema=aurora] .pasto,html[data-tema=auro
 .carica-box .carica-dieta{padding-top:4px}
 label.interruttore{flex-direction:row;align-items:center;font-weight:400;color:var(--ink)}
 label.interruttore>span:last-child{flex:1;min-width:0}
+/* spunta vuota finché non è fatta: niente segno di "fatto" su ciò che non è stato fatto */
+.spunta[aria-pressed=false] svg{opacity:0}
+.spunta[aria-pressed=false]{border-width:1.5px}
+.spunta:disabled{opacity:.3;border-style:dashed;cursor:default}

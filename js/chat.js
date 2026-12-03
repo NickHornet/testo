@@ -1,7 +1,8 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, GIORNI_L, oraCH } from "./ui.js";
 import { noteRilevanti, markdown, estraiPiano } from "./assistente.js";
-import { fabbisogno } from "./nutrizione.js";
+import { fabbisogno, alimenti } from "./nutrizione.js";
+import { carica, revisione, leggiBozza, testoPerCoach } from "./importa-dieta.js";
 
 const CHIAVE = "testo_chat";
 const leggi = () => { try { return JSON.parse(sessionStorage.getItem(CHIAVE) || "[]"); } catch { return []; } };
@@ -14,7 +15,7 @@ const PER_STILE = {
   fitness: "Quanto devo allenarmi a settimana per stare in salute?",
   ibrido: "Come combino corsa e pesi senza perdere muscolo?",
 };
-const SUGGERIMENTI = () => [["dieta", "Dieta", "Fammi una dieta in base al mio profilo e ai miei orari"], ["allenamento", "Scheda", "Crea una scheda adatta al mio profilo"], ["assistente", "Tecnica", PER_STILE[S.profilo?.stile] || PER_STILE.bodybuilding], ["cerca", "Proteine", "Quante proteine mi servono?"], ["piu", "Integratori", "Quali integratori hanno senso per me?"], ["calendario", "Recupero", "Come miglioro sonno e recupero tra gli allenamenti?"]];
+const SUGGERIMENTI = () => [["dieta", "Dieta", "Fammi una dieta in base al mio profilo e ai miei orari"], ["allenamento", "Scheda", "Crea una scheda adatta al mio profilo"], ["assistente", "Tecnica", PER_STILE[S.profilo?.stile] || PER_STILE.bodybuilding], ["cerca", "Proteine", "Quante proteine mi servono?"], ["piu", "Integratori", "Quali integratori hanno senso per me?"], ["allega", "La mia dieta", "Hai già una dieta? Carica foto o PDF", "carica"]];
 
 // esercizi da mandare all'IA: i principali più quelli tipici del tipo di allenamento (max ~150 righe)
 function listaEsercizi() {
@@ -26,7 +27,7 @@ function listaEsercizi() {
   const l = S.esercizi.filter((e) => e.top).concat(S.esercizi.filter((e) => !e.top && extra(e)).slice(0, 60));
   return l.map((e) => `${e.id} | ${e.n}`).join("\n");
 }
-function testoProfilo() {
+function testoProfilo(A) {
   const p = S.profilo || {}, f = fabbisogno(p), c = S.consensi;
   const r = [`Età: ${p.anno_nascita ? new Date().getFullYear() - p.anno_nascita : "?"} anni`, `Sesso: ${p.sesso || "?"}`];
   if (c.salute?.accettato) { r.push(`Altezza: ${p.altezza_cm || "?"} cm`, `Peso: ${p.peso_kg || "?"} kg`); if (p.limitazioni) r.push(`Limitazioni: ${p.limitazioni}`); }
@@ -34,6 +35,7 @@ function testoProfilo() {
   r.push(`Obiettivo: ${p.obiettivo}`, `Tipo di allenamento: ${p.stile || "bodybuilding"}`, `Livello: ${p.livello}`, `Allenamenti a settimana: ${p.allenamenti_sett}`,
     `Sveglia: ${p.sveglia || "?"}, a letto: ${p.a_letto || "?"}`, `Lavoro: ${p.lavoro_dalle ? `${p.lavoro_dalle}-${p.lavoro_alle}` : "non indicato"}`, `Pausa pranzo: ${p.pausa_pranzo || "?"}`,
     `Ora allenamento: ${p.ora_allenamento || "?"}`, `Pesce a settimana: ${p.pesce_sett ?? "?"}`, `Pasti uguali richiesti: ${p.pasti_uguali ? p.pasti_uguali.split(",").map((k) => ({ pranzo_cena: "pranzo e cena identici", colazione_sera: "colazione e spuntino serale identici", ogni_giorno: "stessi pasti ogni giorno" })[k]).join(", ") : "no, preferisce varietà"}`, `Cibi preferiti o da evitare: ${p.preferenze_cibo || "non indicati"}`, `Vegano: ${p.vegano ? "sì" : "no"}`, `Caffeina: ${p.caffeina_ok === false ? "preferisce evitarla" : "ok"}`);
+  if (p.dieta_personale && A) r.push(`Dieta personale (caricata dalla persona, la vuole mantenere: proponi solo modifiche facoltative): ${testoPerCoach(p.dieta_personale, A, 1400)}`);
   if (f && c.salute?.accettato) r.push(`Stima già calcolata dall'app: mantenimento ${f.mantenimento} kcal, obiettivo ${f.kcal} kcal, proteine ${f.p} g`);
   return r.join("\n");
 }
@@ -52,13 +54,25 @@ export async function render(el) {
   el.innerHTML = `<main class="stack chat-pagina">
   <header class="head"><div class="stack-s" style="gap:4px"><h1>Coach IA</h1><span class="etichetta">Risposte basate sugli studi dell'archivio</span></div>${msgs.length ? `<button class="btn piccolo" id="nuova">${icona("piu", 16)} Nuova</button>` : ""}</header>
   ${avvisoVisto ? "" : `<section class="avviso-ia"><span class="etichetta warn">Prima di iniziare</span><p class="small">Le risposte sono generate da un'<b>intelligenza artificiale</b> sulla base di studi scientifici. Possono contenere errori e non sostituiscono il parere di un medico o di un dietista.</p><button class="btn piccolo" id="capito">Ho capito</button></section>`}
+  ${leggiBozza() ? `<section class="avviso-ia"><span class="etichetta">Dieta caricata, non ancora salvata</span><p class="small">Controlla gli alimenti e scegli se usarla come tua dieta.</p><button class="btn primario piccolo" id="rivedi">Rivedi e salva</button></section>` : ""}
   <div class="chat" id="chat">${msgs.length ? msgs.map(bolla).join("") : `<div class="chat-vuota"><div class="chat-intro"><span class="chat-logo">${icona("assistente", 26)}</span><p><b>Chiedimi di allenamento, dieta, integratori e recupero.</b><br><span class="small muted">Rispondo con i tuoi dati del profilo e cito gli studi.</span></p></div>
-    <div class="sugg">${SUGGERIMENTI().map(([ic, t, q]) => `<button data-s="${esc(q)}"><span class="sugg-ic">${icona(ic, 16)}</span><b>${t}</b><span>${esc(q)}</span></button>`).join("")}</div></div>`}</div>
-  <form id="f" class="chat-input"><label class="sr" for="d">Domanda</label><textarea id="d" rows="1" placeholder="Scrivi una domanda…"></textarea><button class="invia" aria-label="Invia">${icona("invia", 18)}</button></form>
+    <div class="sugg">${SUGGERIMENTI().map(([ic, t, q, speciale]) => `<button ${speciale ? "data-carica" : `data-s="${esc(q)}"`}><span class="sugg-ic">${icona(ic, 16)}</span><b>${t}</b><span>${esc(q)}</span></button>`).join("")}</div></div>`}</div>
+  <form id="f" class="chat-input"><label class="allega" title="Carica la tua dieta (foto o PDF)"><input type="file" id="file-dieta" accept="image/*,application/pdf" hidden><span class="sr">Carica la tua dieta</span>${icona("allega", 20)}</label><label class="sr" for="d">Domanda</label><textarea id="d" rows="1" placeholder="Scrivi una domanda…"></textarea><button class="invia" aria-label="Invia">${icona("invia", 18)}</button></form>
   <p class="xs muted" style="text-align:center">L'IA può sbagliare e non sostituisce il medico. Sul doping parla solo dei rischi.</p></main>`;
   $("#capito") && ($("#capito").onclick = () => { localStorage.setItem("testo_avviso_ia", "1"); render(el); });
   $("#nuova") && ($("#nuova").onclick = () => { scrivi([]); render(el); });
   $$("[data-s]", el).forEach((b) => (b.onclick = () => invia(el, b.dataset.s)));
+  // dieta personale: foto o PDF
+  const dopo = (esito, testo) => {
+    const msgs = leggi();
+    if (esito === "salvata") { msgs.push({ role: "assistant", content: "**Dieta salvata.** La trovi nella sezione **Dieta**: con un tocco riempi i pasti della giornata. Se vuoi un parere o delle modifiche, chiedimelo pure: la dieta resta tua." }); scrivi(msgs); }
+    if (esito === "parere") return invia(el, `Ho caricato la mia dieta e voglio mantenerla. Dimmi cosa va bene e, se vuoi, al massimo 3 modifiche facoltative.\n\n${testo}`);
+    render(el);
+  };
+  const inp = $("#file-dieta");
+  inp.onchange = () => { const file = inp.files?.[0]; inp.value = ""; carica(file, dopo); };
+  $$("[data-carica]", el).forEach((b) => (b.onclick = () => inp.click()));
+  $("#rivedi") && ($("#rivedi").onclick = () => revisione(dopo));
   attivaPiani(el);
   $("#f").onsubmit = (e) => { e.preventDefault(); const t = $("#d").value.trim(); if (t) invia(el, t); };
   const pre = sessionStorage.getItem("testo_domanda"); if (pre) { sessionStorage.removeItem("testo_domanda"); $("#d").value = pre; }
@@ -117,7 +131,7 @@ async function invia(el, testo) {
     const ch = oraCH();
     const r = await db.chiediAssistente({
       messaggi: msgs.slice(-10).map((m) => ({ role: m.role, content: m.content })),
-      note, profilo: testoProfilo(), oggi: `${GIORNI_L[ch.giorno]} ${ch.iso}`,
+      note, profilo: testoProfilo(await alimenti().catch(() => null)), oggi: `${GIORNI_L[ch.giorno]} ${ch.iso}`,
       esercizi: listaEsercizi(),
     });
     msgs.push({ role: "assistant", content: r.testo || "Nessuna risposta.", fonti: note.map((n) => n.t) });

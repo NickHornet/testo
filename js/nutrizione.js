@@ -21,6 +21,23 @@ export function cerca(lista, q) {
     .slice(0, 40);
 }
 
+// trova gli alimenti della banca dati più simili a un nome scritto liberamente (per le diete caricate)
+const VUOTE = new Set(["di", "del", "della", "dei", "con", "al", "alla", "allo", "agli", "e", "in", "per", "tipo", "g", "gr", "ml"]);
+export function abbina(lista, nome, n = 6) {
+  let qq = norm(String(nome || "")).replace(/\b(d|l|dell|all|nell)'/g, " ").replace(/\bal naturale\b/, "salamoia").replace(/\bevo\b|extravergine/, "");
+  for (const [re, s] of ALIAS) qq = qq.replace(re, s);
+  const parole = qq.replace(/[^a-z0-9%' ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !VUOTE.has(w));
+  if (!parole.length) return [];
+  const radice = (w) => (w.length > 4 ? w.slice(0, -1) : w); // "fiocchi"/"fiocco", "uova"/"uovo"
+  const punti = [];
+  for (const a of lista) {
+    const nn = norm(a.n); let p = 0;
+    parole.forEach((w, i) => { if (nn.includes(w)) p += i === 0 ? 3 : 2; else if (nn.includes(radice(w))) p += i === 0 ? 2 : 1; });
+    if (p > 0) punti.push([p - nn.length / 200 + (nn.startsWith(radice(parole[0])) ? 1 : 0), a]);
+  }
+  return punti.sort((x, y) => y[0] - x[0]).slice(0, n).map((x) => x[1]);
+}
+
 export function eta(p) { return new Date().getFullYear() - (p?.anno_nascita || 1995); }
 
 // Mifflin-St Jeor × attività, poi obiettivo

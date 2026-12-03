@@ -17,6 +17,7 @@ const DOC = {
 <h4>3. Perché</h4><ul><li>Far funzionare l'app: account, salvataggi, calendario, promemoria (contratto).</li><li>Calcolare fabbisogni e piani personalizzati (consenso esplicito ai dati sulla salute, revocabile).</li><li>Rispondere con l'assistente IA (consenso, revocabile).</li><li>Sicurezza e prevenzione di abusi (interesse legittimo).</li></ul>
 <p>Niente pubblicità, niente vendita di dati, niente addestramento di modelli di IA con i tuoi dati.</p>
 <h4>4. L'assistente IA</h4><p>Le risposte sono <b>generate automaticamente da un'intelligenza artificiale</b>, sempre indicate come tali, e possono contenere errori. L'assistente riceve la domanda e i dati del profilo necessari, <b>senza email</b>. Fornitore: Groq Inc. (USA), modelli aperti (GPT-OSS). Secondo le condizioni di Groq le richieste non vengono usate per addestrare modelli. I dati vengono trasferiti negli Stati Uniti, che per la Svizzera non hanno un livello di protezione equivalente: il trasferimento avviene solo con il tuo consenso esplicito all'assistente IA (art. 17 cpv. 1 lett. a LPD), che puoi revocare in ogni momento in Profilo → Privacy.</p>
+<p><b>Dieta caricata.</b> Se carichi una foto o un PDF della tua dieta, il file viene letto sul tuo telefono e all'IA arriva solo il suo contenuto (il testo o l'immagine ridotta), per trascriverlo. <b>Il file non viene salvato</b>: salviamo nel tuo profilo solo la dieta che controlli e confermi, e puoi eliminarla in ogni momento dalla sezione Dieta. Prima di caricarla puoi coprire nome, indirizzo e dati del medico o del nutrizionista.</p>
 <h4>5. Fornitori (responsabili del trattamento)</h4><ul>
 <li><b>Supabase</b> – database e accesso, server in ${REG}.</li>
 <li><b>Groq</b> (Groq Inc., USA) – modello dell'assistente IA; riceve solo domanda, note dell'archivio e dati del profilo necessari, senza email.</li>
@@ -50,7 +51,8 @@ const DOC = {
 <li><b>Esercizi (immagini e istruzioni):</b> Free Exercise DB (yuhonas/free-exercise-db), pubblico dominio (Unlicense).</li>
 <li><b>Caratteri:</b> Inter, Unbounded, JetBrains Mono, Orbitron – SIL Open Font License.</li>
 <li><b>Archivio scientifico:</b> sintesi originali basate su studi pubblicati (PubMed, Europe PMC, OpenAlex), citati per autore e anno.</li>
-<li><b>Assistente IA:</b> Groq (modelli GPT-OSS).</li></ul>`],
+<li><b>Assistente IA:</b> Groq (modelli GPT-OSS e Qwen per la lettura delle foto).</li>
+<li><b>Lettura dei PDF:</b> PDF.js, Mozilla, licenza Apache 2.0.</li></ul>`],
 };
 export function mostra(el, id) {
   const d = DOC[id] || DOC.privacy;

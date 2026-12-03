@@ -210,6 +210,27 @@ export async function chiediAssistente(corpo) {
   return data;
 }
 
+// lettura di una dieta caricata (foto o testo di un PDF): restituisce la dieta trascritta in JSON
+export async function leggiDieta(corpo) {
+  if (!ONLINE) {
+    await new Promise((r) => setTimeout(r, 700));
+    return { dieta: { titolo: "Dieta di prova", fonte: "nutrizionista", note: "Bere 2 litri di acqua al giorno.", varianti: [
+      { nome: "Giorno di allenamento", pasti: [
+        { tipo: "colazione", ora: "07:30", alimenti: [{ nome: "fiocchi d'avena", grammi: 80, testo: "80 g avena" }, { nome: "yogurt greco 0%", grammi: 170, testo: "1 vasetto yogurt greco" }, { nome: "banana", grammi: 120, testo: "1 banana" }] },
+        { tipo: "spuntino", ora: "10:30", alimenti: [{ nome: "mandorle", grammi: 20, testo: "20 g mandorle" }] },
+        { tipo: "pranzo", ora: "12:30", alimenti: [{ nome: "riso basmati crudo", grammi: 90, testo: "90 g riso" }, { nome: "petto di pollo crudo", grammi: 150, testo: "150 g pollo" }, { nome: "olio d'oliva", grammi: 10, testo: "1 cucchiaio olio evo" }, { nome: "zucchine", grammi: 200, testo: "verdura a piacere" }] },
+        { tipo: "cena", ora: "20:00", alimenti: [{ nome: "salmone", grammi: 150, testo: "salmone 150 g" }, { nome: "patate", grammi: 250, testo: "patate 250 g" }, { nome: "olio d'oliva", grammi: 10, testo: "olio" }] } ] },
+      { nome: "Giorno di riposo", pasti: [{ tipo: "colazione", ora: "08:00", alimenti: [{ nome: "uova", grammi: 120, testo: "2 uova" }, { nome: "pane integrale", grammi: 60, testo: "2 fette pane integrale" }] }] } ] } };
+  }
+  const { data, error } = await sb.functions.invoke("assistente?dieta=1", { body: corpo });
+  if (error) {
+    let msg = "Non sono riuscito a leggere la dieta. Riprova tra poco.";
+    try { const j = await error.context.json(); if (j.errore) msg = j.errore; } catch {}
+    throw new Error(msg);
+  }
+  return data;
+}
+
 // ---------- privacy ----------
 export async function esportaTutto() {
   const tabelle = ["profili", "consensi", "calendario", "fatti", "schede", "sessioni", "serie", "diario"];

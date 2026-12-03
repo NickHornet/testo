@@ -479,3 +479,30 @@ html[data-tema=pista] .gruppo,html[data-tema=pista] .pasto,html[data-tema=pista]
 html[data-tema=aurora] .gruppo,html[data-tema=aurora] .pasto,html[data-tema=aurora] .integ,html[data-tema=aurora] .sugg button{border-radius:20px}
 .integ .btn{white-space:nowrap;flex:none}
 .integ .fonte{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ================= DIETA PERSONALE (caricata) ================= */
+.chat-input .allega{display:grid;place-items:center;width:40px;height:40px;flex:none;margin-left:-8px;border-radius:50%;color:var(--sec);cursor:pointer}
+.chat-input .allega:active{background:var(--raised2)}
+.imp-attesa{align-items:center;text-align:center;padding:12px 0}
+.imp-tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.imp-tot>div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:10px;background:var(--raised)}
+.imp-tot b{font-size:18px;font-weight:500}.imp-tot span{font-size:11px;color:var(--muted)}
+.imp-pasto{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.imp-riga{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
+.imp-riga.manca{box-shadow:inset 2px 0 0 var(--warn);padding-left:8px}
+.imp-orig{font-size:12px;color:var(--muted)}
+.imp-campi{display:grid;grid-template-columns:minmax(0,1fr) 84px 36px 36px;gap:6px;align-items:center}
+.imp-campi select{min-height:40px;font-size:14px;padding:0 8px}
+.imp-campi .icona-btn{width:36px;height:36px}
+.imp-g{position:relative;display:block}
+.imp-g input{min-height:40px;padding:0 22px 0 8px;font-family:var(--mono);font-size:14px}
+.imp-g span{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--muted)}
+.imp-riga.manca input:placeholder-shown{border-color:var(--warn)}
+.imp-cerca{min-height:40px}
+.mio-piano{display:flex;flex-direction:column;gap:12px}
+.mio-piano .etichetta{display:block;margin-bottom:2px}
+.mio-tit{display:block;font:500 16px var(--head);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.carica-dieta{display:flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none}
+.carica-dieta>svg{color:var(--red);flex:none}.carica-dieta>span:nth-child(2){flex:1}
+.pasto-vuoto.dal-piano{border-style:solid;border-color:rgba(255,59,78,.35);color:var(--ink)}
+.foglio .barra-salva{bottom:calc(-24px - var(--safe-b));margin:0 -20px;padding:12px 20px calc(16px + var(--safe-b));background:var(--card);border-top:1px solid var(--line)}

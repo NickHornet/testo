@@ -11,21 +11,28 @@ export async function alimenti() {
   return ALIMENTI;
 }
 const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-const ALIAS = [[/fiocchi di latte|cottage/, "formaggio fresco granulato"], [/\bwhey\b|proteine in polvere|proteine del siero/, "proteine polvere"], [/\buova\b|\buovo intero\b/, "uovo intero"], [/\balbumi\b/, "albume"], [/\bpetto di pollo\b/, "pollo petto"]];
+const ALIAS = [[/fiocchi di latte|cottage/, "formaggio fresco granulato"], [/\bwhey\b|proteine in polvere|proteine del siero/, "proteine polvere"], [/\buova\b|\buovo intero\b|^uovo$/, "uovo gallina intero crudo"], [/\balbumi\b/, "albume"], [/\bpetto di pollo\b/, "pollo petto"],
+  // alimenti che la banca dati svizzera non ha: l'equivalente con gli stessi valori nutritivi
+  [/farina (d'|d’|d |di )?avena|\boat( flour)?\b|hafermehl|\bporridge\b|^avena$/, "fiocchi avena"], [/crema di riso|farina di riso|riso (basmati|jasmine|thai|carnaroli|arborio)/, "riso raffinato secco"], [/riso (venere|nero|rosso)/, "riso integrale secco"],
+  [/fesa di tacchino|petto di tacchino/, "tacchino petto crudo"], [/tonno al naturale/, "tonno salamoia"], [/cioccolato fondente|fondente/, "cioccolato nero"], [/latte di (mandorla|soia|avena|riso|cocco)/, "bevanda base $1"],
+  [/olio (evo|extravergine|extra vergine)( di oliva| d'oliva)?/, "olio oliva"], [/patat[ae] (dolc[ei]|american[ae])/, "patata dolce cruda"], [/frutti di bosco/, "bacche crude"], [/mozzarella (light|leggera)/, "mozzarella"]];
 export function cerca(lista, q) {
-  let qq = norm(q); for (const [re, s] of ALIAS) qq = qq.replace(re, s);
-  const parole = qq.split(/\s+/).filter(Boolean);
+  let qq = norm(String(q || "")).replace(/[’`]/g, "'"); for (const [re, s] of ALIAS) qq = qq.replace(re, s);
+  const parole = qq.replace(/\b(d|l|dell|all|nell)'/g, " ").split(/\s+/).filter(Boolean);
   if (!parole.length) return [];
-  return lista.filter((a) => { const n = norm(a.n); return parole.every((p) => n.includes(p)); })
-    .sort((a, b) => norm(a.n).indexOf(parole[0]) - norm(b.n).indexOf(parole[0]) || a.n.length - b.n.length)
+  const radice = (w) => (w.length > 4 ? w.slice(0, -1) : w); // zucchine → zucchin(a), mirtilli → mirtill(o)
+  const trovati = lista.filter((a) => { const n = norm(a.n); return parole.every((p) => n.includes(p) || n.includes(radice(p))); })
+    .sort((a, b) => norm(a.n).indexOf(radice(parole[0])) - norm(b.n).indexOf(radice(parole[0])) || a.n.length - b.n.length)
     .slice(0, 40);
+  return trovati.length ? trovati : abbina(lista, q, 12);
 }
 
 // trova gli alimenti della banca dati più simili a un nome scritto liberamente (per le diete caricate)
 const VUOTE = new Set(["di", "del", "della", "dei", "con", "al", "alla", "allo", "agli", "e", "in", "per", "tipo", "g", "gr", "ml"]);
 export function abbina(lista, nome, n = 6) {
-  let qq = norm(String(nome || "")).replace(/\b(d|l|dell|all|nell)'/g, " ").replace(/\bal naturale\b/, "salamoia").replace(/\bevo\b|extravergine/, "");
+  let qq = norm(String(nome || "")).replace(/[’`]/g, "'");
   for (const [re, s] of ALIAS) qq = qq.replace(re, s);
+  qq = qq.replace(/\b(d|l|dell|all|nell)'/g, " ");
   const parole = qq.replace(/[^a-z0-9%' ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !VUOTE.has(w));
   if (!parole.length) return [];
   const radice = (w) => (w.length > 4 ? w.slice(0, -1) : w); // "fiocchi"/"fiocco", "uova"/"uovo"

@@ -1,5 +1,5 @@
-// T.E.S.T.O. – service worker: app anche senza rete, aggiornamenti automatici, notifiche
-const VERSIONE = "testo-v6";
+// Trainova – service worker: app anche senza rete, aggiornamenti automatici, notifiche
+const VERSIONE = "testo-v11";
 const BASE = ["./", "index.html", "css/app.css", "js/app.js", "js/ui.js", "js/db.js", "js/corpo.js", "js/nutrizione.js", "js/assistente.js",
   "js/allenamento.js", "js/calendario.js", "js/dieta.js", "js/chat.js", "js/documenti.js", "js/supabase.js", "js/config.js",
   "dati/esercizi.json", "dati/alimenti.json", "dati/archivio.json", "manifest.webmanifest", "icone/icona-192.png"];
@@ -17,8 +17,8 @@ self.addEventListener("fetch", (e) => {
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match("index.html"))));
 });
 self.addEventListener("push", (e) => {
-  let d = {}; try { d = e.data.json(); } catch { d = { title: "T.E.S.T.O.", body: e.data?.text() || "Promemoria" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "T.E.S.T.O.", { body: d.body || "", icon: "icone/icona-192.png", badge: "icone/icona-192.png", tag: d.tag, data: { url: d.url || "./" } }));
+  let d = {}; try { d = e.data.json(); } catch { d = { title: "Trainova", body: e.data?.text() || "Promemoria" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Trainova", { body: d.body || "", icon: "icone/icona-192.png", badge: "icone/icona-192.png", tag: d.tag, data: { url: d.url || "./" } }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

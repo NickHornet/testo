@@ -174,7 +174,7 @@ function vediPiano(el, data, piano, A) {
   <div class="grid2"><a class="btn" href="#assistente" data-chiudi>Caricane un'altra</a><button class="btn pericolo" id="togli-piano">Elimina</button></div></div>`, (m) => {
     $("#togli-piano", m).onclick = async () => {
       if (!(await conferma("Elimino la tua dieta salvata? Il diario dei giorni passati resta.", "Elimina", true))) return;
-      if (await prova(() => db.salvaProfilo({ dieta_personale: null }), "Dieta eliminata.")) { S.profilo = { ...S.profilo, dieta_personale: null }; }
+      if (await prova(() => db.aggiornaProfilo({ dieta_personale: null }), "Dieta eliminata.")) { S.profilo = { ...S.profilo, dieta_personale: null }; }
       chiudiModale(); render(el, data);
     };
   });

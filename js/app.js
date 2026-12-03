@@ -302,7 +302,7 @@ function privacy(el) {
     const tipo = b.dataset.tipo, nuovo = b.getAttribute("aria-checked") !== "true";
     if (!nuovo && tipo === "salute" && !(await conferma("Spegnendo questo consenso cancello peso, altezza e limitazioni dal profilo e i piani diventano generali.", "Spegni"))) return;
     await prova(() => db.daiConsenso(tipo, nuovo), nuovo ? "Consenso attivato." : "Consenso spento.");
-    if (!nuovo && tipo === "salute") await prova(() => db.salvaProfilo({ altezza_cm: null, peso_kg: null, limitazioni: null }));
+    if (!nuovo && tipo === "salute") await prova(() => db.aggiornaProfilo({ altezza_cm: null, peso_kg: null, limitazioni: null }));
     S.consensi = await db.consensi(); S.profilo = await db.profilo(); privacy(el);
   }));
   $("#scarica").onclick = async () => {

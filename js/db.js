@@ -100,6 +100,13 @@ export async function salvaProfilo(p) {
   if (error?.code === "23514" && /username/.test(error.message)) throw new Error("Username non valido: 3-20 caratteri, solo lettere, numeri, _ e punto.");
   err(error);
 }
+// aggiorna solo alcuni campi del profilo (l'upsert con pochi campi fallisce: gli altri obbligatori sarebbero vuoti)
+export async function aggiornaProfilo(campi) {
+  if (!ONLINE) { L.set("profilo", { ...(L.get("profilo", {}) || {}), ...campi }); return; }
+  const u = await utente();
+  const { error } = await sb.from("profili").update({ ...campi, aggiornato: new Date().toISOString() }).eq("user_id", u.id);
+  err(error);
+}
 export async function consensi() {
   const r = await lista("consensi", (q) => q, { col: "creato", asc: true });
   const ultimo = {};

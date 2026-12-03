@@ -159,7 +159,7 @@ export async function revisione(dopo) {
       if (S.profilo?.dieta_personale && !(await conferma("Hai già una dieta salvata. La sostituisco con questa?", "Sostituisci"))) return revisione(dopo);
       const piano = { v: 1, titolo: b.titolo, fonte: b.fonte, note: b.note, caricato: new Date().toISOString(),
         varianti: b.varianti.map((x) => ({ nome: x.nome, pasti: x.pasti.map((p) => ({ chiave: p.chiave, ora: p.ora, alimenti: p.alimenti.map((a) => ({ id: a.id, g: a.g, orig: a.orig })) })) })) };
-      const ok = await prova(() => db.salvaProfilo({ dieta_personale: piano }));
+      const ok = await prova(() => db.aggiornaProfilo({ dieta_personale: piano }));
       if (!ok) return;
       S.profilo = { ...(S.profilo || {}), dieta_personale: piano };
       scriviBozza(null); chiudiModale(); avviso("Dieta salvata: la trovi nella sezione Dieta.", 3500);

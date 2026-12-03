@@ -507,3 +507,13 @@ html[data-tema=aurora] .gruppo,html[data-tema=aurora] .pasto,html[data-tema=auro
 .pasto-vuoto.dal-piano{border-style:solid;border-color:rgba(255,59,78,.35);color:var(--ink)}
 .foglio .barra-salva{bottom:calc(-24px - var(--safe-b));margin:0 -20px;padding:12px 20px calc(16px + var(--safe-b));background:var(--card);border-top:1px solid var(--line)}
 .tag-online{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:5px;font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--red);border:1px solid rgba(255,59,78,.4);vertical-align:1px}
+.interruttore{display:flex;align-items:center;gap:12px;cursor:pointer}
+.interruttore input{position:absolute;opacity:0;width:1px;height:1px}
+.interruttore .levetta{position:relative;flex:none;width:44px;height:26px;border-radius:13px;background:var(--raised2);border:1px solid var(--line2);transition:background-color .2s var(--ease)}
+.interruttore .levetta::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--sec);transition:transform .2s var(--ease),background-color .2s var(--ease)}
+.interruttore input:checked+.levetta{background:var(--red);border-color:var(--red)}
+.interruttore input:checked+.levetta::after{transform:translateX(18px);background:var(--on)}
+.interruttore input:focus-visible+.levetta{outline:2px solid var(--red);outline-offset:2px}
+.carica-box .carica-dieta{padding-top:4px}
+label.interruttore{flex-direction:row;align-items:center;font-weight:400;color:var(--ink)}
+label.interruttore>span:last-child{flex:1;min-width:0}

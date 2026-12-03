@@ -239,8 +239,17 @@ export async function pastiNelCalendario(piano, chiediAltri = false) {
 export async function togliDalCalendario() {
   for (const v of ((await db.voci()) || []).filter(eDieta)) await db.eliminaVoce(v.id);
 }
-// la spunta su un pasto della dieta: mette (o toglie) i suoi alimenti nel diario di quel giorno
-export async function spunta(voce, data, fatto) {
+// la spunta su un pasto della dieta: mette (o toglie) i suoi alimenti nel diario di quel giorno.
+// Le spunte sullo stesso pasto vengono eseguite una dopo l'altra: metti e togli subito = non conta niente.
+const coda = new Map();
+export function spunta(voce, data, fatto) {
+  const k = voce.id + data;
+  const prima = coda.get(k) || Promise.resolve();
+  const dopo = prima.catch(() => {}).then(() => applicaSpunta(voce, data, fatto));
+  coda.set(k, dopo);
+  return dopo;
+}
+async function applicaSpunta(voce, data, fatto) {
   await db.segnaFatto(voce.id, data, fatto);
   const m = String(voce.origine || "").match(/^dieta:(\d+):(.+)$/); if (!m) return false;
   const p = S.profilo?.dieta_personale?.varianti?.[+m[1]]?.pasti.find((x) => x.chiave === m[2]); if (!p) return false;

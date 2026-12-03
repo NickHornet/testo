@@ -506,3 +506,4 @@ html[data-tema=aurora] .gruppo,html[data-tema=aurora] .pasto,html[data-tema=auro
 .carica-dieta>svg{color:var(--red);flex:none}.carica-dieta>span:nth-child(2){flex:1}
 .pasto-vuoto.dal-piano{border-style:solid;border-color:rgba(255,59,78,.35);color:var(--ink)}
 .foglio .barra-salva{bottom:calc(-24px - var(--safe-b));margin:0 -20px;padding:12px 20px calc(16px + var(--safe-b));background:var(--card);border-top:1px solid var(--line)}
+.tag-online{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:5px;font:500 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--red);border:1px solid rgba(255,59,78,.4);vertical-align:1px}

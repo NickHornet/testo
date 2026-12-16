@@ -70,7 +70,13 @@ export function modifica(v, dopo) {
       if (!giorni.size) return avviso("Scegli almeno un giorno.");
       const dati = { titolo: f.titolo.value.trim(), ora: f.ora.value, tipo: f.tipo.value, dettaglio: f.dettaglio.value.trim() || null, giorni: [...giorni], promemoria: $("#prom", m).getAttribute("aria-checked") === "true", anticipo_min: +f.anticipo.value };
       if (!dati.titolo) return avviso("Scrivi un titolo.");
-      const ok = await prova(() => (nuova ? db.aggiungiVoce(dati) : db.modificaVoce(v.id, dati)), "Salvato.");
+      const ok = await prova(async () => {
+        await (nuova ? db.aggiungiVoce(dati) : db.modificaVoce(v.id, dati));
+        // voce di una scheda: i giorni scelti qui diventano anche i giorni della scheda
+        const id = String(v.origine || "").match(/^scheda:(.+)$/)?.[1];
+        const sc = id && ((await db.schede()) || []).find((x) => x.id === id);
+        if (sc && [...dati.giorni].sort().join() !== db.giorniDi(sc).sort().join()) await db.salvaScheda({ ...sc, giorni: dati.giorni, nome: sc.nome });
+      }, "Salvato.");
       if (ok !== undefined) { chiudiModale(); dopo?.(); }
     };
     $("#del", m) && ($("#del", m).onclick = async () => { chiudiModale(); if (await conferma(`Elimino "${v.titolo}" da tutti i giorni?`, "Elimina", true)) { await prova(() => db.eliminaVoce(v.id), "Eliminata."); dopo?.(); } });

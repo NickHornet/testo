@@ -3,6 +3,7 @@ import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona
 import { noteRilevanti, markdown, estraiPiano } from "./assistente.js";
 import { fabbisogno, alimenti } from "./nutrizione.js";
 import { carica, revisione, leggiBozza, testoPerCoach } from "./importa-dieta.js";
+import { schedaNelCalendario } from "./allenamento.js";
 
 const CHIAVE = "testo_chat";
 const leggi = () => { try { return JSON.parse(sessionStorage.getItem(CHIAVE) || "[]"); } catch { return []; } };
@@ -95,7 +96,7 @@ function cardPiano(piano, i) {
     return `<div class="card piatta mirino stack-s"><b class="small">Piano giornaliero · ${n} voci</b><ul class="lista xs">${piano.voci.slice(0, 12).map((v) => `<li><span class="mono">${esc(v.ora)}</span> ${esc(v.titolo)} <span class="muted">· ${(v.giorni || []).map((g) => GIORNI_L[g]?.slice(0, 3)).join(" ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvalo</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
   }
   if (piano.tipo === "scheda" && Array.isArray(piano.schede)) {
-    return `<div class="card piatta mirino stack-s"><b class="small">Schede di allenamento · ${piano.schede.length}</b><ul class="lista xs">${piano.schede.map((s) => `<li><b>${esc(s.nome)}</b> ${s.giorno != null ? "· " + GIORNI_L[s.giorno] : ""}<br><span class="muted">${(s.esercizi || []).map((e) => `${esc(S.mappaEs.get(e.id)?.n || e.id)} ${e.serie}×${esc(e.ripetizioni)}`).join(" · ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvale</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
+    return `<div class="card piatta mirino stack-s"><b class="small">Schede di allenamento · ${piano.schede.length}</b><ul class="lista xs">${piano.schede.map((s) => `<li><b>${esc(s.nome)}</b> ${(Array.isArray(s.giorni) ? s.giorni : s.giorno != null ? [s.giorno] : []).map((g) => GIORNI_L[g]).filter(Boolean).map((g) => "· " + g).join(" ")}<br><span class="muted">${(s.esercizi || []).map((e) => `${esc(S.mappaEs.get(e.id)?.n || e.id)} ${e.serie}×${esc(e.ripetizioni)}`).join(" · ")}</span></li>`).join("")}</ul><div class="grid2"><button class="btn primario" data-salva="${i}">Mi piace, salvale</button><button class="btn" data-cambia>Cambia qualcosa</button></div></div>`;
   }
   return "";
 }
@@ -113,8 +114,12 @@ function attivaPiani(el) {
       b.closest(".card").innerHTML = `<b class="small ok">Salvato nel calendario</b><a class="btn piccolo" href="#calendario">Apri il calendario ›</a>`;
     } else {
       await prova(async () => {
-        for (const s of piano.schede) await db.salvaScheda({ nome: String(s.nome).slice(0, 60), giorno: s.giorno ?? null, esercizi: (s.esercizi || []).filter((e) => S.mappaEs.has(e.id)).map((e) => ({ id: e.id, serie: +e.serie || 3, ripetizioni: String(e.ripetizioni || "8-12") })) });
-      }, "Schede salvate in Allenamento.");
+        for (const s of piano.schede) {
+          const giorni = (Array.isArray(s.giorni) ? s.giorni : [s.giorno]).filter((g) => g != null && g !== "").map(Number).filter((g) => Number.isInteger(g) && g >= 0 && g <= 6);
+          const r = await db.salvaScheda({ nome: String(s.nome).slice(0, 60), giorni: [...new Set(giorni)], esercizi: (s.esercizi || []).filter((e) => S.mappaEs.has(e.id)).map((e) => ({ id: e.id, serie: +e.serie || 3, ripetizioni: String(e.ripetizioni || "8-12") })) });
+          await schedaNelCalendario(r);
+        }
+      }, "Schede salvate in Allenamento e nel calendario.");
       b.closest(".card").innerHTML = `<b class="small ok">Schede salvate</b><a class="btn piccolo" href="#allenamento">Apri Allenamento ›</a>`;
     }
   }));

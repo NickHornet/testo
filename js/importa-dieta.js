@@ -189,8 +189,8 @@ export function testoPerCoach(piano, A, max = 2800) {
 export function varianteDelGiorno(piano, data, schede) {
   let scelta = null; try { scelta = localStorage.getItem("testo_variante_" + data); } catch {}
   if (scelta != null && piano.varianti[+scelta]) return +scelta;
-  if (piano.varianti.length > 1 && schede?.some((x) => x.giorno != null)) {
-    const allena = schede.some((x) => x.giorno === new Date(data + "T12:00:00").getDay());
+  if (piano.varianti.length > 1 && schede?.some((x) => db.giorniDi(x).length)) {
+    const allena = schede.some((x) => db.giorniDi(x).includes(new Date(data + "T12:00:00").getDay()));
     const i = piano.varianti.findIndex((v) => (allena ? /allen|training|workout|\bon\b/i : /ripos|rest|\boff\b|libero/i).test(v.nome));
     if (i >= 0) return i;
   }
@@ -228,7 +228,7 @@ export async function pastiNelCalendario(piano, chiediAltri = false) {
   let assegna = [[0, [1, 2, 3, 4, 5, 6, 0]]];
   if (piano.varianti.length > 1) {
     const iA = piano.varianti.findIndex((v) => /allen|training|workout/i.test(v.nome)), iR = piano.varianti.findIndex((v) => /ripos|rest|\boff\b|libero/i.test(v.nome));
-    const giorniAll = new Set(((await db.schede().catch(() => [])) || []).map((x) => x.giorno).filter((g) => g != null));
+    const giorniAll = new Set(((await db.schede().catch(() => [])) || []).flatMap((x) => db.giorniDi(x)));
     if (iA >= 0 && iR >= 0 && giorniAll.size) assegna = [[iA, [...giorniAll]], [iR, [1, 2, 3, 4, 5, 6, 0].filter((g) => !giorniAll.has(g))]];
   }
   for (const [vi, giorni] of assegna) for (const p of piano.varianti[vi].pasti) {

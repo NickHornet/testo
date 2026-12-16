@@ -138,7 +138,22 @@ export async function segnaFatto(voce_id, data, fatto) {
 
 // ---------- allenamento ----------
 export const schede = () => lista("schede", (q) => q, { col: "creato" });
-export const salvaScheda = (s) => (s.id && !String(s.id).startsWith("nuova") ? aggiorna("schede", s.id, { nome: s.nome, giorno: s.giorno, esercizi: s.esercizi }) : inserisci("schede", { nome: s.nome, giorno: s.giorno, esercizi: s.esercizi }));
+// giorni della settimana di una scheda: la nuova colonna "giorni" (più giorni) o la vecchia "giorno" (uno solo)
+const ORD_G = [1, 2, 3, 4, 5, 6, 0];
+export const giorniDi = (s) => (Array.isArray(s?.giorni) && s.giorni.length ? [...s.giorni] : s?.giorno != null ? [s.giorno] : []).sort((a, b) => ORD_G.indexOf(a) - ORD_G.indexOf(b));
+// salva la scheda e restituisce la riga salvata (serve l'id per il calendario)
+export async function salvaScheda(s) {
+  const g = "giorni" in s ? giorniDi({ giorni: s.giorni }) : giorniDi(s);
+  const riga = { nome: s.nome, giorno: g[0] ?? null, giorni: g.length ? g : null, esercizi: s.esercizi };
+  const nuova = !s.id || String(s.id).startsWith("nuova");
+  const vai = async (r) => (nuova ? await inserisci("schede", r) : (await aggiorna("schede", s.id, r), { ...s, ...r }));
+  try { return await vai(riga); }
+  catch (e) {
+    // database non ancora aggiornato (manca la colonna "giorni"): salvo almeno il primo giorno
+    if (!/giorni/.test(e?.message || "")) throw e;
+    const { giorni, ...vecchia } = riga; const r = await vai(vecchia); return { ...r, giorni: riga.giorni };
+  }
+}
 export const eliminaScheda = (id) => elimina("schede", id);
 export const iniziaSessione = (s) => inserisci("sessioni", s);
 export const chiudiSessione = (id) => aggiorna("sessioni", id, { fine: new Date().toISOString() });

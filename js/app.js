@@ -31,6 +31,7 @@ async function caricaUtente() {
   await completaRegistrazioneInSospeso();
   S.profilo = await prova(() => db.profilo());
   S.consensi = (await prova(() => db.consensi())) || {};
+  if (S.profilo) allenamento.sincronizzaSchede();
 }
 async function completaRegistrazioneInSospeso() {
   let p; try { p = JSON.parse(localStorage.getItem("testo_in_sospeso") || "null"); } catch {}
@@ -397,9 +398,11 @@ async function oggi(el) {
   }
   const obiettivoSett = +p.allenamenti_sett || 3;
   const inCorso = (() => { try { return JSON.parse(localStorage.getItem("testo_sessione") || "null"); } catch { return null; } })();
-  const schedaOggi = (schede || []).find((s) => s.giorno === ch.giorno);
+  const schedaOggi = (schede || []).find((s) => db.giorniDi(s).includes(ch.giorno));
   const fattoOggi = giorniAllenati.has(ch.iso);
-  const prossimaScheda = !schedaOggi && (schede || []).filter((s) => s.giorno != null).sort((x, y) => ((x.giorno - ch.giorno + 7) % 7) - ((y.giorno - ch.giorno + 7) % 7))[0];
+  const dist = (s) => Math.min(...db.giorniDi(s).map((g) => (g - ch.giorno + 7) % 7));
+  const prossimaScheda = !schedaOggi && (schede || []).filter((s) => db.giorniDi(s).length).sort((x, y) => dist(x) - dist(y))[0];
+  if (prossimaScheda) prossimaScheda.giorno = (ch.giorno + dist(prossimaScheda)) % 7;
   // ---- calendario
   const delGiorno = (voci || []).filter((v) => v.giorni?.includes(ch.giorno)).sort((a, b) => (a.ora < b.ora ? -1 : 1));
   const fattiSet = new Set((fattiOggi || []).map((f) => f.voce_id));
@@ -431,7 +434,7 @@ async function oggi(el) {
   const st = await statoPush().catch(() => ({}));
   const top = Object.entries(conteggio).sort((a, b) => b[1] - a[1]);
   const deboli = Object.keys(NOMI).filter((m) => (conteggio[m] || 0) < 5 && !["avambracci", "lombari"].includes(m)).slice(0, 4);
-  const giorniSett = [1, 2, 3, 4, 5, 6, 0].map((g, i) => { const d = new Date(lun.getTime() + i * 864e5); const iso = isoData(d); return { g, iso, fatto: giorniAllenati.has(iso), oggi: iso === ch.iso, futuro: d > ch.data && iso !== ch.iso, previsto: (schede || []).some((s) => s.giorno === g) }; });
+  const giorniSett = [1, 2, 3, 4, 5, 6, 0].map((g, i) => { const d = new Date(lun.getTime() + i * 864e5); const iso = isoData(d); return { g, iso, fatto: giorniAllenati.has(iso), oggi: iso === ch.iso, futuro: d > ch.data && iso !== ch.iso, previsto: (schede || []).some((s) => db.giorniDi(s).includes(g)) }; });
   const durata = (sc) => Math.round(sc.esercizi.reduce((t, e) => t + (e.serie || 3) * (45 + (+e.recupero || S.mappaEs.get(e.id)?.r || 90)), 0) / 60);
   const muscoliScheda = (sc) => [...new Set(sc.esercizi.flatMap((e) => S.mappaEs.get(e.id)?.p || []))].map((m) => NOMI[m]).slice(0, 5);
 

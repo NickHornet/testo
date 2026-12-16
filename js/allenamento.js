@@ -66,7 +66,7 @@ async function creaPartenza() {
   const giorni = giorniAllenamento(n);
   const st = ALTRE[S.profilo?.stile];
   const base = st ? (n <= 3 || !st.tanti ? st.pochi : st.tanti) : n <= 3 ? PARTENZA.fb : n === 4 ? PARTENZA.ul : PARTENZA.ppl;
-  await prova(async () => { for (let i = 0; i < giorni.length; i++) { const b = base[i % base.length]; await db.salvaScheda({ nome: b.nome, giorno: giorni[i], esercizi: b.esercizi }); } }, "Schede di partenza create.");
+  await prova(async () => { for (let i = 0; i < giorni.length; i++) { const b = base[i % base.length]; const r = await db.salvaScheda({ nome: b.nome, giorni: [giorni[i]], esercizi: b.esercizi }); await schedaNelCalendario(r); } }, "Schede di partenza create, anche nel calendario.");
 }
 
 const sessioneCorrente = () => { try { return JSON.parse(localStorage.getItem("testo_sessione") || "null"); } catch { return null; } };
@@ -79,6 +79,40 @@ const muscoliDi = (sc, n = 4) => { const c = {}; sc.esercizi.forEach((e) => es(e
 const tonn = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}t` : `${Math.round(v)}kg`);
 const pollici = (sc, n = 4) => `<div class="pollici">${sc.esercizi.slice(0, n).map((e) => es(e.id).img?.[0] ? imgEs(es(e.id).img[0], "pollice", es(e.id).n) : `<span class="pollice"></span>`).join("")}${sc.esercizi.length > n ? `<span class="pollice piu">+${sc.esercizi.length - n}</span>` : ""}</div>`;
 const GIORNO3 = (g) => (g == null ? "—" : GIORNI_L[g].slice(0, 3));
+const { giorniDi } = db;
+const distanza = (s, oggi) => { const g = giorniDi(s); return g.length ? Math.min(...g.map((x) => (x - oggi + 7) % 7)) : 99; };
+
+// ---------- schede nel calendario ----------
+// Ogni scheda con dei giorni ha una voce "allenamento" nel calendario (origine scheda:<id>), negli stessi giorni.
+// Le voci "Allenamento" generiche (giornata tipo, coach) negli stessi giorni vengono sostituite. L'orario scelto nel calendario resta.
+export async function schedaNelCalendario(s, voci) {
+  voci = voci || (await db.voci()) || [];
+  const g = giorniDi(s);
+  const mia = voci.find((v) => v.origine === "scheda:" + s.id);
+  let ora = mia?.ora || S.profilo?.ora_allenamento || "18:00";
+  if (g.length) for (const v of voci.filter((v) => v.tipo === "allenamento" && !String(v.origine || "").startsWith("scheda:"))) {
+    const resto = (v.giorni || []).filter((x) => !g.includes(x));
+    if (resto.length === (v.giorni || []).length) continue;
+    if (!mia) ora = v.ora;
+    resto.length ? await db.modificaVoce(v.id, { giorni: resto }) : await db.eliminaVoce(v.id);
+  }
+  if (!g.length) { if (mia) await db.eliminaVoce(mia.id); return; }
+  const dati = { titolo: String(s.nome).slice(0, 80), tipo: "allenamento", giorni: g, dettaglio: `${(s.esercizi || []).length} esercizi · ~${durataMin(s)} min`, origine: "scheda:" + s.id };
+  if (mia) await db.modificaVoce(mia.id, dati);
+  else await db.aggiungiVoce({ ...dati, ora, promemoria: true, anticipo_min: 30 });
+}
+export async function togliSchedaDalCalendario(id) {
+  for (const v of ((await db.voci()) || []).filter((v) => v.origine === "scheda:" + id)) await db.eliminaVoce(v.id);
+}
+// una volta per telefono: mette nel calendario le schede salvate prima di questa versione
+export async function sincronizzaSchede() {
+  try { if (localStorage.getItem("testo_schede_cal")) return; } catch { return; }
+  try {
+    const [schede, voci] = await Promise.all([db.schede(), db.voci()]);
+    for (const s of schede || []) if (giorniDi(s).length && !(voci || []).some((v) => v.origine === "scheda:" + s.id)) await schedaNelCalendario(s, (await db.voci()) || []);
+    localStorage.setItem("testo_schede_cal", "1");
+  } catch (e) { console.error(e); }
+}
 
 export async function render(el, param) {
   if (param?.startsWith("s-")) return storico(el, param.slice(2));
@@ -95,17 +129,19 @@ export async function render(el, param) {
   const serieSett = (serie || []).filter((r) => new Date(r.creato) >= lun);
   const obiettivo = +S.profilo?.allenamenti_sett || 3;
   const inCorso = sessioneCorrente();
-  const ord = [...(schede || [])].sort((a, b) => ORDINE_GIORNI.indexOf(a.giorno ?? 9) - ORDINE_GIORNI.indexOf(b.giorno ?? 9));
+  const rango = (x) => (giorniDi(x).length ? ORDINE_GIORNI.indexOf(giorniDi(x)[0]) : 99);
+  const ord = [...(schede || [])].sort((a, b) => rango(a) - rango(b));
   const oggiFatto = sett.some((r) => dI(r).toDateString() === ch.data.toDateString());
-  const diOggi = ord.find((x) => x.giorno === ch.giorno);
-  const prossima = diOggi || ord.filter((x) => x.giorno != null).sort((a, b) => ((a.giorno - ch.giorno + 7) % 7) - ((b.giorno - ch.giorno + 7) % 7))[0] || ord[0];
+  const diOggi = ord.find((x) => giorniDi(x).includes(ch.giorno));
+  const prossima = diOggi || ord.filter((x) => giorniDi(x).length).sort((a, b) => distanza(a, ch.giorno) - distanza(b, ch.giorno))[0] || ord[0];
+  const giornoProssima = prossima ? (giorniDi(prossima).includes(ch.giorno) ? ch.giorno : giorniDi(prossima).sort((a, b) => ((a - ch.giorno + 7) % 7) - ((b - ch.giorno + 7) % 7))[0]) : null;
 
   let hero = "";
   if (inCorso) {
     const min = Math.round((Date.now() - inCorso.inizio) / 60000);
     hero = `<a class="hero" href="#sessione"><span class="etichetta">In corso · ${min} min</span><h2 class="hero-tit">${esc(inCorso.nome)}</h2>${pollici(inCorso, 4)}<span class="btn primario pieno grande">${icona("allenamento", 18)} Riprendi</span></a>`;
   } else if (prossima) {
-    const quando = prossima.giorno === ch.giorno ? (oggiFatto ? "Fatto oggi · puoi ripeterla" : "Oggi") : prossima.giorno != null ? `Prossima · ${GIORNI_L[prossima.giorno].toLowerCase()}` : "Pronta";
+    const quando = giornoProssima === ch.giorno ? (oggiFatto ? "Fatto oggi · puoi ripeterla" : "Oggi") : giornoProssima != null ? `Prossima · ${GIORNI_L[giornoProssima].toLowerCase()}` : "Pronta";
     hero = `<section class="hero"><span class="etichetta">${quando}</span><h2 class="hero-tit">${esc(prossima.nome)}</h2>
       <div class="row wrap" style="gap:6px">${muscoliDi(prossima).map((m) => `<span class="tag">${m}</span>`).join("")}</div>
       ${pollici(prossima, 4)}
@@ -117,10 +153,10 @@ export async function render(el, param) {
   <header class="head"><div class="stack-s" style="gap:4px"><h1>Allenamento</h1><span class="etichetta">Settimana · ${sett.length}/${obiettivo} sedute · ${serieSett.length} serie · ${tonn(serieSett.reduce((t, r) => t + (+r.kg || 0) * (+r.ripetizioni || 0), 0))}</span></div><button class="btn piccolo" id="libreria">${icona("cerca", 16)} Esercizi</button></header>
   ${hero}
   <section class="stack-s"><div class="row between"><h3>Le tue schede</h3><span class="xs muted">${ord.length}</span></div>
-  ${ord.length ? `<div class="stack-s">${ord.map((x) => `<article class="scheda ${x.giorno === ch.giorno ? "oggi" : ""}">
-    <a class="scheda-giorno" href="#allenamento/${x.id}" aria-label="Modifica ${esc(x.nome)}"><b>${GIORNO3(x.giorno)}</b>${x.giorno === ch.giorno ? "<i>oggi</i>" : ""}</a>
+  ${ord.length ? `<div class="stack-s">${ord.map((x) => { const gx = giorniDi(x), oggiX = gx.includes(ch.giorno); return `<article class="scheda ${oggiX ? "oggi" : ""}">
+    <a class="scheda-giorno ${gx.length > 1 ? "piu-giorni" : ""}" href="#allenamento/${x.id}" aria-label="Modifica ${esc(x.nome)}">${gx.length ? gx.map((g) => `<b class="${g === ch.giorno ? "red" : ""}">${GIORNO3(g)}</b>`).join("") : `<b>—</b>`}${oggiX ? "<i>oggi</i>" : ""}</a>
     <a class="scheda-corpo" href="#allenamento/${x.id}"><b>${esc(x.nome)}</b><span>${muscoliDi(x, 3).join(" · ") || "Nessun esercizio"}</span><span class="mono">${x.esercizi.length} es · ${serieTot(x)} serie · ~${durataMin(x)}'</span></a>
-    <button class="scheda-via" data-inizia="${x.id}" aria-label="Inizia ${esc(x.nome)}">${icona("allenamento", 18)}<span>Inizia</span></button></article>`).join("")}</div>`
+    <button class="scheda-via" data-inizia="${x.id}" aria-label="Inizia ${esc(x.nome)}">${icona("allenamento", 18)}<span>Inizia</span></button></article>`; }).join("")}</div>`
     : `<div class="card stack-s"><p class="small">Non hai ancora schede. Posso crearne di partenza in base al tuo profilo (${S.profilo?.allenamenti_sett || 3} allenamenti a settimana), oppure chiedile all'assistente.</p><button class="btn primario pieno" id="partenza">Crea schede di partenza</button><a class="btn pieno" href="#assistente">Chiedi all'assistente</a></div>`}
   <div class="grid2"><a class="btn" href="#allenamento/nuova">${icona("piu", 16)} Nuova scheda</a><button class="btn" id="libero">Allenamento libero</button></div></section>
   ${(recenti || []).length ? `<section class="stack-s"><h3>Storico</h3><div class="stack-s">${recenti.map((r) => { const d = dI(r), x = perSess[r.id], min = r.fine ? Math.round((new Date(r.fine) - d) / 60000) : null; return `<a class="storia" href="#allenamento/s-${r.id}"><span class="storia-data"><b>${d.getDate()}</b><i>${d.toLocaleDateString("it-CH", { month: "short" })}</i></span><span class="storia-corpo"><b>${esc(r.nome || "Allenamento")}</b><span class="mono">${x ? `${x.es.size} es · ${x.n} serie · ${tonn(x.v)}` : "nessuna serie"}${min != null ? ` · ${min}'` : " · non chiuso"}</span></span><span class="storia-freccia">›</span></a>`; }).join("")}</div></section>` : ""}
@@ -240,14 +276,16 @@ function fermaRecupero() { clearInterval(timer); $("#timer")?.remove(); }
 // ---------- editor scheda ----------
 async function editor(el, id) {
   const tutte = (await prova(() => db.schede())) || [];
-  const s = id === "nuova" ? { id: "nuova", nome: "", giorno: null, esercizi: [] } : structuredClone(tutte.find((x) => x.id === id) || null);
+  const s = id === "nuova" ? { id: "nuova", nome: "", giorni: [], esercizi: [] } : structuredClone(tutte.find((x) => x.id === id) || null);
   if (!s) { location.hash = "#allenamento"; return; }
+  s.giorni = giorniDi(s);
   const disegna = () => {
     el.innerHTML = `<main class="stack">
     <a href="#allenamento" class="btn testo" style="align-self:flex-start">${icona("indietro", 18)} Allenamento</a>
     <header class="stack-s"><span class="etichetta">${id === "nuova" ? "Nuova scheda" : "Modifica scheda"}</span>
     <input id="nome" class="input-titolo" value="${esc(s.nome)}" placeholder="Nome, es. Upper A" aria-label="Nome della scheda"></header>
-    <section class="stack-s"><h3>Giorno</h3><div class="giorni-scelta">${[null, ...ORDINE_GIORNI].map((g) => `<button class="chip" data-g="${g ?? ""}" aria-pressed="${s.giorno === g}">${g == null ? "Libero" : GIORNI_L[g].slice(0, 3)}</button>`).join("")}</div></section>
+    <section class="stack-s"><h3>Giorni</h3><div class="giorni-scelta">${[null, ...ORDINE_GIORNI].map((g) => `<button class="chip" data-g="${g ?? ""}" aria-pressed="${g == null ? !s.giorni.length : s.giorni.includes(g)}">${g == null ? "Libero" : GIORNI_L[g].slice(0, 3)}</button>`).join("")}</div>
+    <span class="xs muted">${s.giorni.length ? `Nel calendario ${s.giorni.length === 1 ? "il" : "ogni"} ${s.giorni.map((g) => GIORNI_L[g].toLowerCase()).join(", ").replace(/, ([^,]+)$/, " e $1")}, con promemoria. Puoi sceglierne più di uno.` : "Puoi scegliere uno o più giorni: la scheda va nel calendario in quei giorni. «Libero» = nessun giorno fisso."}</span></section>
     <div class="kpi"><div><b>${s.esercizi.length}</b><span>esercizi</span></div><div><b>${serieTot(s)}</b><span>serie</span></div><div><b>~${s.esercizi.length ? durataMin(s) : 0}'</b><span>durata</span></div></div>
     <section class="stack-s"><h3>Esercizi</h3>
     ${s.esercizi.map((e, i) => { const x = es(e.id); return `<article class="ed-es">
@@ -264,7 +302,7 @@ async function editor(el, id) {
     ${id !== "nuova" ? `<button class="btn pericolo pieno" id="elimina">Elimina scheda</button>` : ""}
     <div class="barra-salva"><button class="btn primario pieno grande" id="salva">Salva scheda</button></div></main>`;
     const leggi = () => { s.nome = $("#nome").value; $$("[data-rip]").forEach((x) => (s.esercizi[+x.dataset.rip].ripetizioni = x.value)); $$("[data-recs]").forEach((x) => (s.esercizi[+x.dataset.recs].recupero = +x.value)); };
-    $$("[data-g]").forEach((b) => (b.onclick = () => { leggi(); s.giorno = b.dataset.g === "" ? null : +b.dataset.g; disegna(); }));
+    $$("[data-g]").forEach((b) => (b.onclick = () => { leggi(); if (b.dataset.g === "") s.giorni = []; else { const g = +b.dataset.g; s.giorni = s.giorni.includes(g) ? s.giorni.filter((x) => x !== g) : [...s.giorni, g]; } disegna(); }));
     $$("[data-meno]").forEach((b) => (b.onclick = () => { leggi(); const e = s.esercizi[+b.dataset.meno]; e.serie = Math.max(1, (+e.serie || 3) - 1); disegna(); }));
     $$("[data-piu]").forEach((b) => (b.onclick = () => { leggi(); const e = s.esercizi[+b.dataset.piu]; e.serie = Math.min(10, (+e.serie || 3) + 1); disegna(); }));
     $$("[data-via]").forEach((b) => (b.onclick = () => { leggi(); s.esercizi.splice(+b.dataset.via, 1); disegna(); }));
@@ -272,8 +310,8 @@ async function editor(el, id) {
     $$("[data-giu]").forEach((b) => (b.onclick = () => { leggi(); const i = +b.dataset.giu; if (i < s.esercizi.length - 1) [s.esercizi[i + 1], s.esercizi[i]] = [s.esercizi[i], s.esercizi[i + 1]]; disegna(); }));
     $$("[data-vedi]").forEach((b) => (b.onclick = () => dettaglio(b.dataset.vedi)));
     $("#agg").onclick = () => { leggi(); scegliEsercizio(null, (eid) => { s.esercizi.push({ id: eid, serie: 3, ripetizioni: "8-12", recupero: es(eid).r }); chiudiModale(); disegna(); }); };
-    $("#salva").onclick = async () => { leggi(); if (!s.nome.trim()) { $("#nome").focus(); return avviso("Dai un nome alla scheda."); } const ok = await prova(() => db.salvaScheda(s), "Scheda salvata."); if (ok !== undefined) location.hash = "#allenamento"; };
-    $("#elimina") && ($("#elimina").onclick = async () => { if (await conferma("Elimino questa scheda? Lo storico degli allenamenti resta.", "Elimina", true)) { await prova(() => db.eliminaScheda(s.id)); location.hash = "#allenamento"; } });
+    $("#salva").onclick = async () => { leggi(); if (!s.nome.trim()) { $("#nome").focus(); return avviso("Dai un nome alla scheda."); } const ok = await prova(async () => { const r = await db.salvaScheda(s); await schedaNelCalendario({ ...s, ...r }); }, s.giorni.length ? "Scheda salvata, anche nel calendario." : "Scheda salvata."); if (ok !== undefined) location.hash = "#allenamento"; };
+    $("#elimina") && ($("#elimina").onclick = async () => { if (await conferma("Elimino questa scheda? Lo storico degli allenamenti resta.", "Elimina", true)) { await prova(async () => { await db.eliminaScheda(s.id); await togliSchedaDalCalendario(s.id); }); location.hash = "#allenamento"; } });
   };
   disegna();
 }

@@ -1,7 +1,8 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH, isoData } from "./ui.js";
-import { alimenti, cerca, cercaOnline, aggiungiExtra, fabbisogno, riferimenti, somma, consigliIntegratori, DA_EVITARE } from "./nutrizione.js";
-import { totali, nomePasto, varianteDelGiorno, scegliVariante, inserisciPasto, salvaPiano, pianoDaGiornata, pastiNelCalendario, togliDalCalendario, spunta, eDieta } from "./importa-dieta.js";
+import { alimenti, cerca, cercaOnline, aggiungiExtra, fabbisogno, riferimenti, somma } from "./nutrizione.js";
+import { totali, nomePasto, varianteDelGiorno, scegliVariante, salvaPiano, pianoDaGiornata, pastiNelCalendario, togliDalCalendario, eDieta, righeMangiate, eCopiaVecchia } from "./importa-dieta.js";
+import { sezionePillole, collegaPillole } from "./pillole.js";
 
 const FISSI = [["colazione", "Colazione"], ["pranzo", "Pranzo"], ["cena", "Cena"]];
 // spuntini: quanti ne vuoi. Nel diario si chiamano "spuntino-1", "spuntino-2"…; i vecchi "spuntino" e "merenda" restano visibili.
@@ -23,7 +24,7 @@ export async function render(el, param) {
   if (!el.querySelector(".dieta")) el.innerHTML = `<main class="stack"><div class="scheletro" style="height:60px"></div><div class="scheletro" style="height:170px"></div><div class="scheletro" style="height:120px"></div></main>`;
   let A;
   try { A = await alimenti(); } catch { el.innerHTML = `<main class="stack"><p>Banca dati degli alimenti non disponibile.</p></main>`; return; }
-  const [righe, voci, schede] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci()), S.profilo?.dieta_personale?.varianti?.length > 1 ? prova(() => db.schede()) : null]);
+  const [righe, voci, schede, fatti] = await Promise.all([prova(() => db.diario(data)), prova(() => db.voci()), S.profilo?.dieta_personale?.varianti?.length > 1 ? prova(() => db.schede()) : null, prova(() => db.fatti(data, data))]);
   // prodotti confezionati (Open Food Facts) usati su un altro telefono: li prendo dall'archivio condiviso
   const mancanti = [...new Set((righe || []).map((r) => r.alimento).filter((id) => String(id).startsWith("off:") && !A.mappa.has(id)))];
   if (mancanti.length) (await db.alimentiExtra(mancanti)).forEach((a) => aggiungiExtra(A, a));
@@ -32,14 +33,14 @@ export async function render(el, param) {
   const PASTI = pastiDelGiorno(righe, data, Math.max(0, ...(pvGiorno?.pasti || []).map((x) => +(x.chiave.match(/^spuntino-(\d+)$/)?.[1] || 0))));
   const f = fabbisogno(p);
   const rif = riferimenti(p, f);
-  const t = somma(righe || [], A.mappa);
+  // dieta fissa: la dieta si vede sempre intera; "mangiato" = pasti spuntati nel calendario + extra aggiunti qui
+  const fisso = !!p.dieta_personale && (voci || []).some(eDieta);
+  const extra = (righe || []).filter((r) => !eCopiaVecchia(r));
+  const t = somma(fisso ? righeMangiate(data, righe, voci, fatti) : righe || [], A.mappa);
   const d = new Date(data + "T12:00:00");
   const sposta = (n) => { const x = new Date(d); x.setDate(x.getDate() + n); return isoData(x); };
   const barra = (v, max, inverso = false) => { const pc = max ? Math.min(100, (v / max) * 100) : 0; const cls = inverso ? (v > max ? "warn" : "ok") : pc >= 70 ? "ok" : "warn"; return `<div class="barra ${cls}"><span style="width:${pc}%"></span></div>`; };
   const riga = (n, v, max, u, inverso, nota = "") => `<li class="stack-s" style="padding:8px 0"><div class="row between small"><span>${n}${nota ? ` <span class="xs muted">${nota}</span>` : ""}</span><span class="mono">${typeof v === "number" ? (u === "g" && v < 10 ? r1(v) : r0(v)) : v} <span class="muted">/ ${inverso ? "max " : ""}${max} ${u}</span></span></div>${barra(v, max, inverso)}</li>`;
-  const presenti = new Set((voci || []).filter((v) => v.tipo === "integratore").map((v) => v.titolo.toLowerCase()));
-  const cons = consigliIntegratori(p).filter((c) => ![...presenti].some((x) => x.includes(c.titolo.split(" ")[0].toLowerCase())));
-  const giaIntegratori = (voci || []).filter((v) => v.tipo === "integratore");
   const anello = (v, max) => { const C = 2 * Math.PI * 52, q = max ? Math.min(1, v / max) : 0; return `<svg viewBox="0 0 120 120" width="120" height="120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--raised2)" stroke-width="9"/><circle cx="60" cy="60" r="52" fill="none" stroke="var(--red)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - q)}" transform="rotate(-90 60 60)" style="transition:stroke-dashoffset .8s var(--ease)"/></svg>`; };
   const macro = (n, v, max, u = "g") => { const pc = max ? Math.min(100, (v / max) * 100) : 0; return `<div class="macro"><div class="row between"><span>${n}</span><span class="mono"><b>${r0(v)}</b><span class="muted">/${max}${u}</span></span></div><div class="barra"><span style="width:${pc}%"></span></div></div>`; };
   const resto = Math.max(0, (rif.kcal || 0) - t.kcal);
@@ -47,10 +48,8 @@ export async function render(el, param) {
   const piano = p.dieta_personale;
   const vi = piano ? varianteDelGiorno(piano, data, schede) : 0;
   const pv = piano?.varianti?.[vi];
-  const pianoPer = (k) => pv?.pasti.find((x) => x.chiave === k);
   const tp = pv ? totali(pv.pasti, A) : null;
-  const pieni = new Set((righe || []).map((r) => r.pasto));
-  const nelCal = (voci || []).some(eDieta);
+  const nelCal = fisso;
   const vocePasto = (k) => (voci || []).find((v) => eDieta(v) && v.origine.endsWith(":" + k) && (v.giorni || []).includes(d.getDay()));
   el.innerHTML = `<main class="stack dieta">
   <header class="head"><div class="stack-s" style="gap:4px"><h1>Dieta</h1><span class="etichetta">${f ? `Obiettivo ${esc(p.obiettivo)} · ${rif.kcal} kcal` : "Completa peso e altezza nel profilo"}</span></div>
@@ -58,37 +57,24 @@ export async function render(el, param) {
   <section class="card mirino dieta-sintesi">
     <div class="anello-kcal">${anello(t.kcal, rif.kcal)}<div><b class="mono">${r0(t.kcal)}</b><span>kcal</span></div></div>
     <div class="stack-s" style="flex:1;min-width:0">${macro("Proteine", t.p, rif.p || r0((p.peso_kg || 75) * 1.6))}${macro("Carboidrati", t.cho, rif.cho || 300)}${macro("Grassi", t.gr, rif.gr || 80)}
-    <span class="xs ${resto ? "muted" : "ok"}">${rif.kcal ? (resto ? `Ancora <b class="mono">${r0(resto)}</b> kcal oggi` : "Obiettivo calorie raggiunto") : ""}</span></div>
+    <span class="xs ${resto ? "muted" : "ok"}">${rif.kcal ? (resto ? `Ancora <b class="mono">${r0(resto)}</b> kcal oggi` : "Obiettivo calorie raggiunto") : ""}</span>
+    ${fisso ? `<span class="xs muted">Mangiato: pasti spuntati nel calendario + extra</span>` : ""}</div>
   </section>
   ${pv ? `<section class="card mio-piano"><div class="row between" style="gap:12px"><div style="min-width:0"><span class="etichetta">La mia dieta</span><b class="mio-tit">${esc(piano.titolo)}</b><span class="mono xs muted">${r0(tp.kcal)} kcal · P ${r0(tp.p)} · C ${r0(tp.cho)} · G ${r0(tp.gr)}</span></div><button class="icona-btn" id="piano-info" aria-label="Vedi la mia dieta">${icona("documento", 18)}</button></div>
     ${piano.varianti.length > 1 ? `<div class="scorri-x">${piano.varianti.map((x, i) => `<button class="chip" data-variante="${i}" aria-pressed="${i === vi}">${esc(x.nome)}</button>`).join("")}</div>` : ""}
-    <label class="interruttore"><input type="checkbox" id="cal-dieta" ${nelCal ? "checked" : ""}><span class="levetta" aria-hidden="true"></span><span><b class="small">Pasti fissi nel calendario</b><br><span class="xs muted">${nelCal ? "Ogni giorno trovi i pasti nel calendario: metti la spunta quando li mangi e i macro si aggiornano." : "Attivala per avere ogni giorno i pasti nel calendario, da spuntare quando li mangi."}</span></span></label>
-    ${nelCal ? `<a class="btn pieno" href="#calendario">${icona("calendario", 16)} Apri il calendario e spunta i pasti</a>` : ""}</section>`
+    <label class="interruttore"><input type="checkbox" id="cal-dieta" ${nelCal ? "checked" : ""}><span class="levetta" aria-hidden="true"></span><span><b class="small">Dieta fissa ogni giorno</b><br><span class="xs muted">${nelCal ? "Ogni giorno la trovi qui intera e nel calendario. Spunta i pasti nel calendario quando li mangi: le calorie si contano da sole." : "Attivala per avere la dieta ogni giorno, qui e nel calendario, senza ricopiarla."}</span></span></label>
+    ${nelCal ? `<a class="btn pieno" href="#calendario">${icona("calendario", 16)} Spunta i pasti nel calendario</a>` : ""}</section>`
   : `<section class="card piatta stack-s carica-box">${(righe || []).length ? `<div class="row" style="gap:12px">${icona("spunta", 18)}<span><b class="small">Mangi sempre le stesse cose?</b><br><span class="xs muted">Fissa questa giornata come tua dieta: ogni giorno trovi i pasti nel calendario, da spuntare quando li mangi.</span></span></div><button class="btn primario pieno" id="fissa">Fissa questa giornata come mia dieta</button>` : ""}
     <a class="carica-dieta" href="#assistente">${icona("allega", 18)}<span><b class="small">Hai già una dieta?</b><br><span class="xs muted">Caricala come foto o PDF dal Coach IA e usala qui.</span></span><span class="muted">›</span></a></section>`}
   <details class="card dettagli"><summary class="row between"><h3>Qualità e micronutrienti</h3><span class="xs muted">OMS · D-A-CH ›</span></summary><ul class="lista">
   ${riga("Fibre", t.fi, rif.fi, "g")}${riga("Zuccheri", t.zu, rif.zu, "g", true, "totali")}${riga("Grassi saturi", t.sat, rif.sat, "g", true)}${riga("Sale", t.sale, rif.sale, "g", true)}
   ${riga("Vitamina D", t.vd, rif.vd, "µg")}${riga("Vitamina B12", t.b12, rif.b12, "µg")}${riga("Vitamina C", t.vc, rif.vc, "mg")}${riga("Calcio", t.ca, rif.ca, "mg")}${riga("Ferro", t.fe, rif.fe, "mg")}${riga("Magnesio", t.mg, rif.mg, "mg")}${riga("Potassio", t.k, rif.k, "mg")}</ul>
   <p class="xs muted">La vitamina D viene soprattutto dal sole, non dal cibo: per questo è quasi sempre bassa nel diario.</p></details>
-  ${!(righe || []).length ? `<button class="btn pieno" id="copia-ieri">Copia tutti i pasti di ieri</button>` : ""}
-  ${PASTI.lista.map(([k, n]) => { const rr = (righe || []).filter((r) => r.pasto === k); const tt = rr.reduce((s, r) => { const a = A.mappa.get(r.alimento) || {}; s.k += (a.kcal || 0) * r.grammi / 100; s.p += (a.p || 0) * r.grammi / 100; return s; }, { k: 0, p: 0 });
-    return `<section class="pasto ${rr.length ? "" : "vuoto"}"><div class="pasto-testa"><div><h2>${n}</h2><span class="mono xs muted">${r0(tt.k)} kcal · P ${r0(tt.p)} g</span></div>
-      <div class="pasto-azioni"><button class="icona-btn" data-copia="${k}" data-nome="${esc(n)}" aria-label="Copia in ${esc(n)}">${icona("copia", 18)}</button><button class="icona-btn primo" data-agg="${k}" aria-label="Aggiungi a ${esc(n)}">${icona("piu", 18)}</button></div></div>
-    ${rr.length ? `<ul class="cibi">${rr.map((r) => { const a = A.mappa.get(r.alimento); return `<li><span class="cibo-nome">${esc(a?.n || r.alimento)}</span><span class="mono cibo-val">${r0(r.grammi)} g · ${r0((a?.kcal || 0) * r.grammi / 100)} kcal</span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 16)}</button></li>`; }).join("")}</ul>`
-      : pianoPer(k) && data <= ch.iso ? `<div class="grid2"><button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi</button><button class="pasto-vuoto dal-piano" data-dal-piano="${k}">${icona("spunta", 14)} Mangiato (mia dieta)</button></div>` : `<button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi alimento</button>`}
-    ${k === `spuntino-${PASTI.prossimo - 1}` && !rr.length ? `<button class="btn testo xs" data-togli-sp style="align-self:flex-start">Togli questo spuntino</button>` : ""}</section>`; }).join("")}
-  <button class="btn pieno" id="nuovo-sp">${icona("piu", 16)} Aggiungi uno spuntino</button>
-  <section class="stack-s"><div class="row between"><h3>Integratori e vitamine</h3><span class="xs muted">facoltativi</span></div>
-  ${giaIntegratori.length ? `<div class="card stack-s"><span class="xs muted">Nella tua giornata</span>${giaIntegratori.map((v) => `<div class="row between small"><span><b>${esc(v.titolo)}</b> <span class="xs muted">${esc(v.dettaglio || "")}</span></span><span class="mono">${esc(v.ora)}</span></div>`).join("")}</div>` : ""}
-  ${cons.length ? cons.map((c, i) => `<article class="integ"><div class="row between"><b>${esc(c.titolo)}</b><span class="mono xs red" aria-label="Solidità delle prove">${c.stelle}</span></div>
-    <div class="integ-dati"><span><i>Quanto</i>${esc(c.qty)}</span><span><i>Quando</i>${esc(c.ora)}${c.giorni ? " · allenamento" : ""}</span></div>
-    <p class="small muted">${esc(c.perche)}</p>${c.avviso ? `<p class="xs warn">${esc(c.avviso)}</p>` : ""}
-    <div class="row between"><span class="fonte">${esc(c.fonte)}</span><button class="btn primario piccolo" data-int="${i}">${icona("piu", 14)} Alla giornata</button></div></article>`).join("") : `<p class="small muted">Hai già aggiunto tutti i consigli per il tuo profilo.</p>`}
-  <details class="card dettagli"><summary class="row between"><h3>Meglio evitare</h3><span class="xs muted">${DA_EVITARE.length} ›</span></summary><ul class="lista">${DA_EVITARE.map((x) => `<li class="small"><b class="warn">${esc(x.titolo)}</b><br><span class="muted">${esc(x.perche)}</span> <span class="fonte">${esc(x.fonte)}</span></li>`).join("")}</ul>
-  <p class="xs muted">Quantità entro i limiti di sicurezza per adulti. In gravidanza, con malattie o farmaci chiedi prima al medico.</p></details></section>
+  ${fisso ? pastiFissi(pv, extra, PASTI, vocePasto, A) : pastiDiario(righe || [], PASTI, A)}
+  ${sezionePillole(voci || [], fatti || [], data, p)}
   <p class="xs muted">Valori nutritivi: Banca dati svizzera (USAV), USDA e, per i prodotti confezionati, Open Food Facts. Riferimenti: OMS per zuccheri, saturi, sale; D-A-CH per fibre, vitamine e minerali.</p></main>`;
   $$("[data-del]", el).forEach((b) => (b.onclick = async () => { await prova(() => db.eliminaAlimento(b.dataset.del)); render(el, data); }));
-  $("#nuovo-sp").onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), PASTI.prossimo); } catch {} render(el, data).then(() => { const b = $$(`[data-agg="spuntino-${PASTI.prossimo}"]`, el)[0]; b?.scrollIntoView({ block: "center" }); }); };
+  $("#nuovo-sp") && ($("#nuovo-sp").onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), PASTI.prossimo); } catch {} render(el, data).then(() => { const b = $$(`[data-agg="spuntino-${PASTI.prossimo}"]`, el)[0]; b?.scrollIntoView({ block: "center" }); }); });
   $$("[data-togli-sp]", el).forEach((b) => (b.onclick = () => { try { localStorage.setItem(chiaveSpuntini(data), Math.max(0, PASTI.prossimo - 2)); } catch {} render(el, data); }));
   $$("[data-copia]", el).forEach((b) => (b.onclick = () => copiaPasto(A, data, b.dataset.copia, b.dataset.nome, PASTI.lista, righe || [], sposta(-1), () => render(el, data))));
   $("#copia-ieri") && ($("#copia-ieri").onclick = async () => {
@@ -98,9 +84,7 @@ export async function render(el, param) {
     render(el, data);
   });
   $$("[data-variante]", el).forEach((b) => (b.onclick = () => { scegliVariante(data, +b.dataset.variante); render(el, data); }));
-  // "Mangiato": come la spunta nel calendario (se c'è la voce), altrimenti mette solo gli alimenti nel diario
-  $$("[data-dal-piano]", el).forEach((b) => (b.onclick = async () => { b.disabled = true; const k = b.dataset.dalPiano, v = vocePasto(k); await prova(() => (v ? spunta(v, data, true) : inserisciPasto(data, pianoPer(k))), `${nomePasto(k)} segnata come mangiata.`); render(el, data); }));
-  $("#piano-info") && ($("#piano-info").onclick = () => vediPiano(el, data, piano, A, righe, PASTI));
+  $("#piano-info") && ($("#piano-info").onclick = () => vediPiano(el, data, piano, A, fisso ? [] : righe || [], PASTI));
   $("#cal-dieta") && ($("#cal-dieta").onchange = async (e) => {
     const on = e.target.checked; e.target.disabled = true;
     const ok = await prova(() => (on ? pastiNelCalendario(piano, true) : togliDalCalendario()), on ? "Pasti messi nel calendario: spuntali quando li mangi." : "Pasti della dieta tolti dal calendario.");
@@ -112,11 +96,36 @@ export async function render(el, param) {
     if (await prova(async () => { await salvaPiano(nuovo); await pastiNelCalendario(nuovo, true); }, "Dieta fissata: ogni giorno trovi i pasti nel calendario, da spuntare.")) render(el, data);
   });
   $$("[data-agg]", el).forEach((b) => (b.onclick = () => aggiungi(A, data, b.dataset.agg, () => render(el, data))));
-  $$("[data-int]", el).forEach((b) => (b.onclick = async () => {
-    const c = cons[+b.dataset.int];
-    await prova(() => db.aggiungiVoce({ titolo: c.titolo, ora: c.ora, tipo: "integratore", dettaglio: c.qty, giorni: c.giorni || [1, 2, 3, 4, 5, 6, 0], promemoria: true, anticipo_min: 0, origine: "consiglio" }), `${c.titolo} aggiunto alle ${c.ora}, con promemoria.`);
-    render(el, data);
-  }));
+  collegaPillole(el, voci || [], p, () => render(el, data));
+}
+
+// dieta fissa: tutti i pasti del piano, sempre uguali (le spunte si mettono nel calendario), più gli extra di oggi
+function pastiFissi(pv, extra, PASTI, vocePasto, A) {
+  const kc = (id, g) => ((A.mappa.get(id)?.kcal || 0) * g) / 100;
+  const ora = (p) => vocePasto(p.chiave)?.ora || p.ora || "";
+  const piano = [...pv.pasti].sort((a, b) => (ora(a) || "99") < (ora(b) || "99") ? -1 : 1);
+  const chiavi = new Set(piano.map((p) => p.chiave));
+  const altri = [...new Set(extra.map((r) => r.pasto).filter((k) => !chiavi.has(k)))];
+  const listaExtra = (k) => { const rr = extra.filter((r) => r.pasto === k); return rr.length ? `<span class="etichetta extra-tit">Extra di oggi</span><ul class="cibi">${rr.map((r) => `<li><span class="cibo-nome">${esc(A.mappa.get(r.alimento)?.n || r.alimento)}</span><span class="mono cibo-val">${r0(r.grammi)} g · ${r0(kc(r.alimento, r.grammi))} kcal</span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 16)}</button></li>`).join("")}</ul>` : ""; };
+  const nomeDi = (k) => (PASTI.lista.find(([x]) => x === k) || [k, nomePasto(k)])[1];
+  const prossimo = Math.max(0, ...[...chiavi, ...altri].map((k) => +(k.match(/^spuntino-(\d+)$/)?.[1] || 0))) + 1;
+  return piano.map((p) => `<section class="pasto"><div class="pasto-testa"><div><h2>${nomePasto(p.chiave)}${ora(p) ? ` <span class="mono xs muted">${esc(ora(p))}</span>` : ""}</h2><span class="mono xs muted">${r0(p.alimenti.reduce((s, a) => s + kc(a.id, a.g), 0))} kcal · P ${r0(p.alimenti.reduce((s, a) => s + ((A.mappa.get(a.id)?.p || 0) * a.g) / 100, 0))} g</span></div>
+      <div class="pasto-azioni"><button class="icona-btn primo" data-agg="${p.chiave}" aria-label="Aggiungi un extra a ${nomePasto(p.chiave)}">${icona("piu", 18)}</button></div></div>
+    <ul class="cibi">${p.alimenti.map((a) => `<li><span class="cibo-nome">${esc(A.mappa.get(a.id)?.n || a.orig)}</span><span class="mono cibo-val">${a.g ?? "?"} g · ${r0(kc(a.id, a.g || 0))} kcal</span><span></span></li>`).join("")}</ul>${listaExtra(p.chiave)}</section>`).join("")
+    + altri.map((k) => `<section class="pasto"><div class="pasto-testa"><div><h2>${esc(nomeDi(k))} <span class="xs muted">extra</span></h2></div><div class="pasto-azioni"><button class="icona-btn primo" data-agg="${k}" aria-label="Aggiungi">${icona("piu", 18)}</button></div></div>${listaExtra(k)}</section>`).join("")
+    + `<button class="btn pieno" data-agg="spuntino-${prossimo}">${icona("piu", 16)} Aggiungi uno spuntino extra</button>`;
+}
+
+// senza dieta fissa: il diario del giorno, pasto per pasto
+function pastiDiario(righe, PASTI, A) {
+  return `${!righe.length ? `<button class="btn pieno" id="copia-ieri">Copia tutti i pasti di ieri</button>` : ""}
+  ${PASTI.lista.map(([k, n]) => { const rr = righe.filter((r) => r.pasto === k); const tt = rr.reduce((s, r) => { const a = A.mappa.get(r.alimento) || {}; s.k += (a.kcal || 0) * r.grammi / 100; s.p += (a.p || 0) * r.grammi / 100; return s; }, { k: 0, p: 0 });
+    return `<section class="pasto ${rr.length ? "" : "vuoto"}"><div class="pasto-testa"><div><h2>${n}</h2><span class="mono xs muted">${r0(tt.k)} kcal · P ${r0(tt.p)} g</span></div>
+      <div class="pasto-azioni"><button class="icona-btn" data-copia="${k}" data-nome="${esc(n)}" aria-label="Copia in ${esc(n)}">${icona("copia", 18)}</button><button class="icona-btn primo" data-agg="${k}" aria-label="Aggiungi a ${esc(n)}">${icona("piu", 18)}</button></div></div>
+    ${rr.length ? `<ul class="cibi">${rr.map((r) => { const a = A.mappa.get(r.alimento); return `<li><span class="cibo-nome">${esc(a?.n || r.alimento)}</span><span class="mono cibo-val">${r0(r.grammi)} g · ${r0((a?.kcal || 0) * r.grammi / 100)} kcal</span><button class="btn testo" data-del="${r.id}" aria-label="Togli">${icona("cestino", 16)}</button></li>`; }).join("")}</ul>`
+      : `<button class="pasto-vuoto" data-agg="${k}">${icona("piu", 14)} Aggiungi alimento</button>`}
+    ${k === `spuntino-${PASTI.prossimo - 1}` && !rr.length ? `<button class="btn testo xs" data-togli-sp style="align-self:flex-start">Togli questo spuntino</button>` : ""}</section>`; }).join("")}
+  <button class="btn pieno" id="nuovo-sp">${icona("piu", 16)} Aggiungi uno spuntino</button>`;
 }
 
 function aggiungi(A, data, pasto, dopo) {

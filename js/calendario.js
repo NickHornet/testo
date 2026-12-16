@@ -1,9 +1,10 @@
 import * as db from "./db.js";
 import { S, $, $$, esc, avviso, apriModale, chiudiModale, conferma, prova, icona, oraCH, lunediDi, isoData, GIORNI, GIORNI_L, ORDINE_GIORNI } from "./ui.js";
 import { spunta } from "./importa-dieta.js";
+import { ePillola, gruppoDi, modificaPillola } from "./pillole.js";
 
-const TIPI = { pasto: "Pasto", integratore: "Integratore", allenamento: "Allenamento", recupero: "Recupero", altro: "Altro" };
-const COLORI = { pasto: "#a4a9b3", integratore: "#4cc38a", allenamento: "#ff3b4e", recupero: "#8fa3c8", altro: "#80868f" };
+const TIPI = { pasto: "Pasto", integratore: "Integratore", farmaco: "Farmaco", allenamento: "Allenamento", recupero: "Recupero", altro: "Altro" };
+const COLORI = { pasto: "#a4a9b3", integratore: "#4cc38a", farmaco: "#6ea8ff", allenamento: "#ff3b4e", recupero: "#8fa3c8", altro: "#80868f" };
 
 export async function render(el, param) {
   const ch = oraCH();
@@ -37,9 +38,14 @@ export async function render(el, param) {
     : `<div class="card stack-s"><p class="small">Nessuna voce per ${GIORNI_L[scelto].toLowerCase()}.</p><button class="btn pieno" id="tipo">Crea la mia giornata tipo</button><a class="btn pieno" href="#assistente">Chiedi un piano all'assistente</a></div>`}
   <button class="btn pieno" id="ics">${icona("calendario", 16)} Metti tutto nel calendario del telefono</button></main>`;
   $$("[data-g]", el).forEach((b) => (b.onclick = () => (location.hash = "#calendario/" + b.dataset.g)));
-  $$("[data-fatto]", el).forEach((b) => (b.onclick = async () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); b.closest(".tl")?.classList.toggle("fatta", on); navigator.vibrate?.(10); const v = (voci || []).find((x) => x.id === b.dataset.fatto); const dieta = await prova(() => spunta(v, iso, on)); if (dieta === true) avviso(on ? "Pasto segnato: macro aggiornati nella Dieta." : "Pasto tolto dai macro di oggi."); render(el, scelto); }));
-  $$("[data-voce]", el).forEach((b) => (b.onclick = (e) => { if (e.target.closest("a")) return; modifica((voci || []).find((v) => v.id === b.dataset.voce), () => render(el, scelto)); }));
-  $("#nuova").onclick = () => modifica({ giorni: [scelto], ora: "10:00", tipo: "altro", titolo: "", promemoria: true, anticipo_min: 0 }, () => render(el, scelto));
+  $$("[data-fatto]", el).forEach((b) => (b.onclick = async () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); b.closest(".tl")?.classList.toggle("fatta", on); navigator.vibrate?.(10); const v = (voci || []).find((x) => x.id === b.dataset.fatto); const dieta = await prova(() => spunta(v, iso, on)); if (dieta === true) avviso(on ? "Pasto segnato: calorie contate." : "Pasto tolto dalle calorie di oggi."); render(el, scelto); }));
+  $$("[data-voce]", el).forEach((b) => (b.onclick = (e) => { if (e.target.closest("a")) return; const v = (voci || []).find((x) => x.id === b.dataset.voce); if (ePillola(v)) return modificaPillola(gruppoDi(voci, v), () => render(el, scelto), S.profilo); modifica(v, () => render(el, scelto)); }));
+  $("#nuova").onclick = () => apriModale(`<div class="stack"><div class="row between"><h2>Aggiungi</h2><button class="btn piccolo" data-chiudi>Chiudi</button></div>
+    <button class="scelta-nuova" id="n-pill"><span class="pill-ico">${icona("pillola", 20)}</span><span><b>Vitamina, integratore o farmaco</b><br><span class="xs muted">Dose e uno o più orari al giorno, con promemoria</span></span></button>
+    <button class="scelta-nuova" id="n-voce"><span class="pill-ico altro">${icona("calendario", 20)}</span><span><b>Altra voce</b><br><span class="xs muted">Pasto, allenamento, recupero o altro</span></span></button></div>`, (m) => {
+    $("#n-pill", m).onclick = () => { chiudiModale(); modificaPillola(null, () => render(el, scelto), S.profilo); };
+    $("#n-voce", m).onclick = () => { chiudiModale(); modifica({ giorni: [scelto], ora: "10:00", tipo: "altro", titolo: "", promemoria: true, anticipo_min: 0 }, () => render(el, scelto)); };
+  });
   $("#tipo") && ($("#tipo").onclick = async () => { const { creaGiornataTipo } = await import("./app.js"); await creaGiornataTipo(); render(el, scelto); });
   $("#ics").onclick = esportaICS;
 }

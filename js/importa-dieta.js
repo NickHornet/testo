@@ -202,8 +202,8 @@ export async function inserisciPasto(data, p) {
 }
 
 // ---------- dieta fissa nel calendario ----------
-// Ogni pasto della dieta diventa una voce del calendario (orario modificabile). I macro del giorno si aggiornano
-// solo quando la persona mette la spunta: allora gli alimenti di quel pasto entrano nel diario. Togliendo la spunta escono.
+// Ogni pasto della dieta diventa una voce del calendario (orario modificabile). La dieta resta sempre uguale:
+// le calorie "mangiate" del giorno sono i pasti spuntati nel calendario più gli extra aggiunti a mano.
 function oraBase(chiave) {
   const p = S.profilo || {};
   const sveglia = hm(p.sveglia || "07:00"), pranzo = hm(p.pausa_pranzo || "12:30"), letto = hm(p.a_letto || "23:00");
@@ -239,25 +239,39 @@ export async function pastiNelCalendario(piano, chiediAltri = false) {
 export async function togliDalCalendario() {
   for (const v of ((await db.voci()) || []).filter(eDieta)) await db.eliminaVoce(v.id);
 }
-// la spunta su un pasto della dieta: mette (o toglie) i suoi alimenti nel diario di quel giorno.
-// Le spunte sullo stesso pasto vengono eseguite una dopo l'altra: metti e togli subito = non conta niente.
+// la spunta su una voce del calendario. Le spunte sulla stessa voce vengono eseguite una dopo l'altra:
+// metti e togli subito = non conta niente. Il diario non viene toccato: i pasti spuntati si contano a parte.
 const coda = new Map();
 export function spunta(voce, data, fatto) {
   const k = voce.id + data;
   const prima = coda.get(k) || Promise.resolve();
-  const dopo = prima.catch(() => {}).then(() => applicaSpunta(voce, data, fatto));
+  const dopo = prima.catch(() => {}).then(async () => { await db.segnaFatto(voce.id, data, fatto); return eDieta(voce); });
   coda.set(k, dopo);
   return dopo;
 }
-async function applicaSpunta(voce, data, fatto) {
-  await db.segnaFatto(voce.id, data, fatto);
-  const m = String(voce.origine || "").match(/^dieta:(\d+):(.+)$/); if (!m) return false;
-  const p = S.profilo?.dieta_personale?.varianti?.[+m[1]]?.pasti.find((x) => x.chiave === m[2]); if (!p) return false;
-  const ids = new Set(p.alimenti.map((a) => a.id));
-  const gia = ((await db.diario(data)) || []).filter((r) => r.pasto === p.chiave && ids.has(r.alimento));
-  if (fatto && !gia.length) await inserisciPasto(data, p);
-  if (!fatto) for (const r of gia) await db.eliminaAlimento(r.id);
-  return true;
+// il pasto della dieta collegato a una voce del calendario
+export function pastoDaVoce(voce, piano = S.profilo?.dieta_personale) {
+  const m = String(voce?.origine || "").match(/^dieta:(\d+):(.+)$/); if (!m) return null;
+  return piano?.varianti?.[+m[1]]?.pasti.find((x) => x.chiave === m[2]) || null;
+}
+// Le versioni precedenti copiavano nel diario gli alimenti dei pasti spuntati: quelle copie non vanno contate due volte.
+const PRIMA_DEL_NUOVO_SISTEMA = "2026-12-16T18:00:00Z";
+export function eCopiaVecchia(r, piano = S.profilo?.dieta_personale) {
+  if (!piano || !r.creato || r.creato >= PRIMA_DEL_NUOVO_SISTEMA) return false;
+  return (piano.varianti || []).some((v) => v.pasti.some((p) => p.chiave === r.pasto && p.alimenti.some((a) => a.id === r.alimento)));
+}
+// cosa è stato mangiato in un giorno: pasti della dieta spuntati nel calendario + alimenti aggiunti a mano
+export function righeMangiate(data, diario, voci, fatti, piano = S.profilo?.dieta_personale) {
+  const fattiSet = new Set((fatti || []).filter((f) => f.data === data).map((f) => f.voce_id));
+  const g = new Date(data + "T12:00:00").getDay();
+  const out = [];
+  if (piano) for (const v of voci || []) {
+    if (!eDieta(v) || !fattiSet.has(v.id) || !(v.giorni || []).includes(g)) continue;
+    const p = pastoDaVoce(v, piano); if (!p) continue;
+    for (const a of p.alimenti) if (a.id && a.g) out.push({ pasto: p.chiave, alimento: a.id, grammi: a.g, dalPiano: true });
+  }
+  for (const r of diario || []) if (!eCopiaVecchia(r, piano)) out.push(r);
+  return out;
 }
 export async function salvaPiano(piano) {
   await db.aggiornaProfilo({ dieta_personale: piano });

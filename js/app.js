@@ -6,7 +6,7 @@ import * as allenamento from "./allenamento.js";
 import * as calendario from "./calendario.js";
 import * as dieta from "./dieta.js";
 import * as chat from "./chat.js";
-import { spunta } from "./importa-dieta.js";
+import { spunta, eDieta, righeMangiate } from "./importa-dieta.js";
 import * as documenti from "./documenti.js";
 
 const CFG = window.TESTO_CONFIG || {};
@@ -409,7 +409,9 @@ async function oggi(el) {
   const f = fabbisogno(p);
   const { alimenti, somma } = await import("./nutrizione.js");
   let tot = { kcal: 0, p: 0, cho: 0, gr: 0 };
-  if ((righeDiario || []).length) { try { const A = await alimenti(); tot = somma(righeDiario, A.mappa); } catch {} }
+  // con la dieta fissa contano i pasti spuntati nel calendario + gli extra; altrimenti il diario
+  const mangiate = (voci || []).some(eDieta) && S.profilo?.dieta_personale ? righeMangiate(ch.iso, righeDiario, voci, fattiOggi) : righeDiario || [];
+  if (mangiate.length) { try { const A = await alimenti(); tot = somma(mangiate, A.mappa); } catch {} }
   const anello = (val, max, r, col, sp = 9) => { const C = 2 * Math.PI * r; const q = max ? Math.min(1, val / max) : 0; return `<circle cx="70" cy="70" r="${r}" stroke="rgba(255,255,255,.07)" stroke-width="${sp}" fill="none"/><circle cx="70" cy="70" r="${r}" stroke="${col}" stroke-width="${sp}" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - q)}" transform="rotate(-90 70 70)" style="transition:stroke-dashoffset .8s cubic-bezier(.22,1,.36,1)"/>`; };
   const macro = f ? { cho: Math.round((f.kcal - f.p * 4 - f.kcal * 0.25) / 4), gr: Math.round((f.kcal * 0.25) / 9) } : null;
   // ---- testi

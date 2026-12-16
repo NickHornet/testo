@@ -535,3 +535,5 @@ label.interruttore>span:last-child{flex:1;min-width:0}
 .pill-orari i.preso{background:rgba(76,195,138,.16);color:var(--ok)}
 .pill-orari i svg{stroke:currentColor}
 .scelta-nuova{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left}
+.scheda-giorno.piu-giorni{gap:0;padding:6px 0}.scheda-giorno.piu-giorni b{font-size:11px;line-height:1.35}
+.scheda-giorno b.red{color:var(--red)}

@@ -396,7 +396,7 @@ html[data-tema=neon] .sess-orologio{text-shadow:0 0 12px rgba(255,46,67,.5)}
 .tl{display:grid;grid-template-columns:48px 24px minmax(0,1fr) 48px;align-items:center;gap:0 4px;padding:5px 0}
 .tl-ora{font-size:13px;color:var(--sec)}
 .tl-nodo{width:11px;height:11px;border-radius:50%;justify-self:center;background:var(--bg);border:2px solid var(--muted);position:relative;z-index:1}
-.t-allenamento .tl-nodo{border-color:var(--red)}.t-integratore .tl-nodo{border-color:var(--ok)}.t-recupero .tl-nodo{border-color:#8fa3c8}
+.t-allenamento .tl-nodo{border-color:var(--red)}.t-integratore .tl-nodo{border-color:var(--ok)}.t-farmaco .tl-nodo{border-color:#6ea8ff}.t-recupero .tl-nodo{border-color:#8fa3c8}
 .tl.fatta .tl-nodo{background:var(--ok);border-color:var(--ok)}
 .tl-voce{display:flex;flex-direction:column;gap:2px;min-width:0;margin-right:8px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-align:left;text-decoration:none;transition:opacity .2s var(--ease)}
 .t-allenamento .tl-voce{box-shadow:inset 2px 0 0 var(--red)}
@@ -521,3 +521,17 @@ label.interruttore>span:last-child{flex:1;min-width:0}
 .spunta[aria-pressed=false] svg{opacity:0}
 .spunta[aria-pressed=false]{border-width:1.5px}
 .spunta:disabled{opacity:.3;border-style:dashed;cursor:default}
+
+/* v22: dieta fissa sempre visibile + vitamine, integratori e farmaci */
+.extra-tit{margin-top:8px}
+.pill-riga{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;text-align:left;padding:10px 0}
+.pill-riga:last-of-type{border-bottom:0}
+.pill-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:rgba(76,195,138,.12);color:var(--ok);flex:none}
+.pill-ico.farmaco{background:rgba(110,168,255,.13);color:#6ea8ff}.pill-ico.altro{background:var(--raised2);color:var(--muted)}
+.pill-testo{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pill-testo>.xs{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill-orari{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:3px}
+.pill-orari i{font-style:normal;font-size:12px;padding:2px 7px;border-radius:6px;background:var(--raised2);display:inline-flex;align-items:center;gap:3px}
+.pill-orari i.preso{background:rgba(76,195,138,.16);color:var(--ok)}
+.pill-orari i svg{stroke:currentColor}
+.scelta-nuova{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left}
